@@ -33,13 +33,13 @@ rbioClass_svm_roc_auc_inter(
 \arguments{
 \item{object}{A \code{rbiosvm} object.}
 
-\item{fileprefix}{String. A file prefix to use for export file name, instead of the objecte name. Default is \code{NULL}.}
+\item{fileprefix}{String. A file prefix to use for export file name, instead of the object name. Default is \code{NULL}.}
 
 \item{newdata}{A data matrix or vector for test data. Make sure it is a \code{matrix} or \code{vector} without labels, as well as the same feature numbers as the training set.}
 
 \item{newdata.label}{The corresponding label vector to the data. Make sure it is a \code{factor} object. Defaults is \code{NULL}.}
 
-\item{center.scale.newdata}{Logical, whether center and scale the newdata with training data mean and standard deviation. Default is \code{TRUE}.}
+\item{center.scale.newdata}{Logical, whether to re-transform the newdata with the training data's fitted parameters, in the stored order z-score \eqn{\rightarrow} min-max (column mean and SD, and, when min-max was used at fit time, the column min/max bounds). Default is \code{TRUE}.}
 
 \item{rocplot}{If to generate a ROC plot. Default is \code{TRUE}.}
 

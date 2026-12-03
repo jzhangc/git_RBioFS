@@ -229,6 +229,51 @@ rbioFS_rf_initialFS <- function(objTitle = "x_vs_tgt",
   ### load the dataframe/matrix
   training <- x
 
+  #### minimum feature guard (D1 secondary defect): with fewer than 3
+  #### features randomForest fails at the C level (p = 2 -> mtry = 1,
+  #### "cptable" replacement error). There is nothing to eliminate, so
+  #### keep all features and skip the RF loop. The per-fold tryCatch in
+  #### the ncv callers used to catch this error and fall back to all
+  #### features; this makes that fallback explicit.
+  if (ncol(training) < 3){
+    cat("Fewer than 3 features provided. Skipping initial FS and using all features.\n")
+    feature_initFS <- colnames(training)
+    training_initFS <- training
+    runtime <- Sys.time() - start_time
+    if (is.factor(y)){
+      err_type <- "OOB"
+    } else {
+      err_type <- "MSE"
+    }
+    display_time <- strftime(as.POSIXct("00:00:00", format="%H:%M:%S") +
+                              runtime, format="%H:%M:%S")
+    attr(display_time, "format") <-"hms"
+    outdfm_vi <- data.frame(Target = feature_initFS, Mean = NA_real_, SD = NA_real_,
+                            SEM = NA_real_, Rank = seq_along(feature_initFS), stringsAsFactors = FALSE)
+    outdfm_OOB_err <- data.frame(Mean = NA_real_, SD = NA_real_, SEM = NA_real_, stringsAsFactors = FALSE)
+    rownames(outdfm_OOB_err) <- paste(nTimes, "trees_OOB_err", sep = "_")
+    outlst <- list(feature_initial_FS = feature_initFS,
+                   vi_at_threshold = NA_real_,
+                   error_evaluation_type = err_type,
+                   ntree = nTree,
+                   rf_iteration = nTimes,
+                   initial_FS_err_summary = outdfm_OOB_err,
+                   vi_summary = outdfm_vi,
+                   training_initial_FS = training_initFS,
+                   initial_FS_run_time = display_time)
+    class(outlst) <- "rf_ifs"
+
+    ## export to files (same artifacts as the normal path; statistics are
+    ## NA because no RF was run)
+    write.csv(file = paste0(objTitle, ".initialFS.vi.csv"), outlst$vi_summary, row.names = FALSE)
+
+    sink(file = paste(objTitle,".initialFS.txt",sep = ""), append=FALSE) # dump the results to a file
+    print(outlst[!names(outlst) %in% c("training_initial_FS", "vi_summary")])
+    sink() # end dump
+
+    return(assign(paste(objTitle, "_initial_FS", sep = ""), outlst, envir = .GlobalEnv))
+  }
+
   ### prepare draw size. this uses down-sampling if the samples are unbalanced
   # nlvl <- length(levels(tgt))
   # size <- min(as.vector(table(tgt))) # down-sampling

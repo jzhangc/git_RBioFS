@@ -13,6 +13,8 @@ rbioClass_svm_ncv_fs_v2(
   uni.alpha = 0.05,
   uni.fdr = FALSE,
   center.scale = TRUE,
+  zscore = TRUE,
+  minmax = FALSE,
   kernel = c("radial", "linear", "polynomial", "sigmoid"),
   cross.k = 10,
   cross.best.model.method = c("none", "median"),
@@ -26,13 +28,15 @@ rbioClass_svm_ncv_fs_v2(
   parallelComputing = TRUE,
   n_cores = parallel::detectCores() - 1,
   clusterType = c("PSOCK", "FORK"),
+  stratify = TRUE,
+  sampleIds = NULL,
   verbose = TRUE
 )
 }
 \arguments{
 \item{x}{Input data matrix (e.g., independent variables, predictors, features, X, etc). Make sure it is either a matrix or a dataframe.}
 
-\item{y}{Input response variable (e.g.,dependent variables, Y etc). Make sure it is \code{factor} class.}
+\item{y}{Input response variable (e.g., dependent variables, Y etc). Make sure it is \code{factor} class.}
 
 \item{univariate.fs}{If to use limma-based univariate reduction. Default is \code{FALSE}.}
 
@@ -44,9 +48,19 @@ rbioClass_svm_ncv_fs_v2(
 
 \item{uni.fdr}{Only set if \code{univariate.fs = TRUE}, if to use FDR for the p value. Default is \code{FALSE}.}
 
-\item{center.scale}{Logical, whether center and scale the data, i.e. subtracting mean (col.mean) and dividing by standard deviation (col.sd). Default is \code{TRUE}.}
+\item{center.scale}{Logical, master switch for the input transform. When \code{TRUE} (default) the training data
+is transformed before modelling; when \code{FALSE} the data is used as-is (for data that is already
+pre-transformed). The actual transform is selected by \code{zscore} / \code{minmax}. Default is \code{TRUE}.}
 
-\item{kernel}{SVM kernel. Options are \code{"linear", "ploynomial", "radial", "sigmoid"}. Default is \code{"radial"}, aka RBF.}
+\item{zscore}{Logical. When \code{center.scale = TRUE}, whether to apply z-score standardization,
+\eqn{(x - \bar{x}) / s_x} (column mean \eqn{0}, SD \eqn{1}). Default is \code{TRUE}. When both
+\code{zscore} and \code{minmax} are \code{TRUE}, z-score is applied first, then min-max.}
+
+\item{minmax}{Logical. When \code{center.scale = TRUE}, whether to apply min-max normalization,
+\eqn{(x - \min(x)) / (\max(x) - \min(x))}, mapping each column to \eqn{[0, 1]}. Default is \code{FALSE}.
+At least one of \code{zscore} or \code{minmax} must be \code{TRUE} when \code{center.scale = TRUE}.}
+
+\item{kernel}{SVM kernel. Options are \code{"linear", "polynomial", "radial", "sigmoid"}. Default is \code{"radial"}, aka RBF.}
 
 \item{cross.k}{Fold of nested cross validation, i.e. outer loop. Default is \code{10}.}
 
@@ -60,17 +74,35 @@ rbioClass_svm_ncv_fs_v2(
 
 \item{fs.method}{Feature selection method. Only \code{"rf"} (i.e. random forest) is supported so far. Default is \code{"rf"}.}
 
-\item{rf.ifs.ntree}{Set only when \code{fs.method = "rf"}, ntree setting for the initial feature selection step of recursive feature selection. Default is \code{501}.}
+\item{rf.ifs.ntree}{Set only when \code{fs.method = "rf"}, ntree setting for the initial feature selection step of recursive feature selection. Default is \code{1001}.}
 
-\item{rf.sfs.ntree}{Set only when \code{fs.method = "rf"}, ntree setting for the sequential forward selection step of recursive feature selection. Default is \code{501}.}
+\item{rf.sfs.ntree}{Set only when \code{fs.method = "rf"}, ntree setting for the sequential forward selection step of recursive feature selection. Default is \code{1001}.}
 
-\item{fs.count.cutoff}{A integer for feature vote cutoff. Default is outer loop cross-validation fold \code{cross.k}.}
+\item{fs.count.cutoff}{An integer for feature vote cutoff. Default is outer loop cross-validation fold \code{cross.k}.}
 
 \item{parallelComputing}{Whether to use parallel computing or not. Default is \code{TRUE}.}
 
 \item{n_cores}{Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.}
 
 \item{clusterType}{Only set when \code{parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.}
+
+\item{stratify}{Logical. Whether the inner tuning cross-validation is stratified
+(class-balanced for classification; variance-minimising for regression). When
+\code{TRUE} (default) the inner CV folds (built via the \pkg{e1071mc} fork)
+keep the overall class proportion in every fold, so a single-class fold cannot
+occur on an imbalanced data set. This is a behaviour change: tuned
+\code{cost}/\code{gamma}, reported CV accuracy/RMSE, and (because the inner CV
+drives the nested rRF-FS) the selected feature set may shift relative to the
+previous contiguous split. Default is \code{TRUE}.}
+
+\item{sampleIds}{Optional vector of group / repeated-measures identifiers, one
+per row, with \code{length} equal to \code{nrow(x)}. When supplied (overrides
+\code{stratify}) the \emph{inner} CV folds become group-aware: rows sharing an id
+are never split across inner folds. NOTE: the \emph{outer} CV folds of this
+function are row-level, so rows sharing an id can still land in different outer
+folds; for fully group-aware (non-leakage) CV of repeated-measures data use
+\code{\link{rbioClass_svm_ncv_fs_v3}}. A warning is emitted when \code{sampleIds}
+is supplied. Default is \code{NULL}.}
 
 \item{verbose}{Whether to display messages. Default is \code{TRUE}. This will not affect error or warning messages.}
 
@@ -86,6 +118,8 @@ Additional items for \code{rbiosvm_nestedcv}:
 \code{cv.fold}: number of (outer) cross-validation fold
 
 \code{randomized.sample.index}: randomized sample order for (outer) cross-validation. \code{NULL} for classification modelling (cv.fold already randomized).
+
+\code{sampleIds}: the input sample IDs vector, or \code{NULL} if not provided.
 
 \code{model.type}: the SVM model type, "classification" or "regression".
 
@@ -133,7 +167,7 @@ Additional items for \code{rbiosvm_nestedcv}:
 
 \code{tune.cross.k}: fold number for (inner) loop if cross-validation is chosen
 
-\code{tune.boot.n}: iternation number for (inner) loop if bootstrap is chosen
+\code{tune.boot.n}: iteration number for (inner) loop if bootstrap is chosen
 
 \code{run.time}: total run time
 }
@@ -149,8 +183,8 @@ Resulted features from each nested cross-validation round are voted. Features wi
 It is also a good idea to set \code{fs.count.cutoff} as \code{cross.k - 1}. Notably, \code{fs.count.cutoff = 1} is "no threshold",
 meaning maximum number of features selected from the nested cross-validation are reported.
 
-When \code{cross.best.model.method = "median"}, the function only use models with accuracy/RMSE equal or better than the median valaue
-for feature count threholding. When there is no change in perforamce across cv models, the function behaves same as \code{cross.best.model.method = "none"}
+When \code{cross.best.model.method = "median"}, the function only uses models with accuracy/RMSE equal or better than the median value
+for feature count thresholding. When there is no change in performance across cv models, the function behaves the same as \code{cross.best.model.method = "none"}
 
 
 The function also supports regression study, in which case, the performance metric is \code{RMSE}.
@@ -160,14 +194,14 @@ For classification modelling, the 10-fold CV segmentation is stratified, whereas
 \examples{
 \dontrun{
 svm_nestedcv <- rbioClass_svm_ncv_fs_v2(x = mydata[, -c(1:2)],
-                                     y = factor(mydata$Conditions, levels = unique(mydata$Conditions)),
-                                     center.scale = TRUE,
-                                     cross.k = 5,
-                                     tune.method = "cross",
-                                     tune.cross.k = 5,
-                                     fs.method = "rf",
-                                     rf.ifs.ntree = 1001, rf.sfs.ntree = 1001,
-                                     parallelComputing = TRUE, clusterType = "FORK")
+                                        y = factor(mydata$Conditions, levels = unique(mydata$Conditions)),
+                                        center.scale = TRUE,
+                                        cross.k = 5,
+                                        tune.method = "cross",
+                                        tune.cross.k = 5,
+                                        fs.method = "rf",
+                                        rf.ifs.ntree = 1001, rf.sfs.ntree = 1001,
+                                        parallelComputing = TRUE, clusterType = "FORK")
 
 }
 }

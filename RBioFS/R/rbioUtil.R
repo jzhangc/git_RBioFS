@@ -1,4 +1,4 @@
-#' Title rbioUtil_fscount_plot
+#' @title rbioUtil_fscount_plot
 #'
 #' @description Bar graph for the FS count numbers
 #' @param object Object or data frame containing FS count information. This currently supports S3 classes \code{table}, \code{data.frame} and \code{rbiosvm_nestedcv}.
@@ -14,7 +14,7 @@ rbioUtil_fscount_plot <- function(object, ...){
 }
 
 
-#' Title rbioUtil_fscount_plot.rbiosvm_nestedcv
+#' @title rbioUtil_fscount_plot.rbiosvm_nestedcv
 #' @rdname rbioUtil_fscount_plot
 #' @method rbioUtil_fscount_plot rbiosvm_nestedcv
 #' @param object A \code{rbiosvm_nestedcv} object.
@@ -33,7 +33,7 @@ rbioUtil_fscount_plot.rbiosvm_nestedcv <- function(object, export.name, ...) {
 }
 
 
-#' Title rbioUtil_fscount_plot.default
+#' @title rbioUtil_fscount_plot.default
 #' @rdname rbioUtil_fscount_plot
 #' @method rbioUtil_fscount_plot default
 #' @param dfm Input data.frame.
@@ -126,13 +126,13 @@ rbioUtil_fscount_plot.default <- function(dfm, feature_var, count_var,
 
 
 
-#' Title rbioUtil_classif_accuracy
+#' @title rbioUtil_classif_accuracy
 #'
 #' @description Classification accuracy calculation function
 #' @param object Classification model object. The object should be either \code{rbiosvm}, or \code{rbiomvr} classes.
 #' @param newdata A data matrix or vector for test data. Make sure it is a \code{matrix} or \code{vector} without labels, as well as the same feature numbers as the training set.
 #' @param newdata.label Permutation test results object. The object should be either \code{rbiosvm_perm}, or \code{rbiomvr_perm} classes.
-#' @param center.scale.newdata Logical, whether center and scale the newdata with training data mean and standard deviation. Default is \code{TRUE}.
+#' @param center.scale.newdata Logical, whether to re-transform the newdata with the training data's fitted parameters, in the stored order z-score \eqn{\rightarrow} min-max (column mean and SD, and, when min-max was used at fit time, the column min/max bounds). Default is \code{TRUE}.
 #' @details accuracy = true predictions/total predictions
 #' @return A list includes:
 #'         (1) Numerical model accuracy value based on the input test data.
@@ -158,9 +158,9 @@ rbioUtil_classif_accuracy <- function(object, newdata, newdata.label, center.sca
 
 
   ## process data
-  if (center.scale.newdata){ # using training data mean and sd
-    if (verbose) cat(paste0("Data center.scaled using training data column mean and sd, prior to modelling.\n"))
-    centered_newdata <- t((t(newdata) - object$center.scaledX$meanX) / object$center.scaledX$columnSD)
+  if (center.scale.newdata){ # re-apply the fitted train transform (z-score then min-max) to test data
+    if (verbose) cat(paste0("Data re-transformed using fitted training parameters (z-score then min-max, as stored), prior to modelling.\n"))
+    centered_newdata <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
     test <- centered_newdata
   } else {
     centered_newdata <- NULL
@@ -180,7 +180,7 @@ rbioUtil_classif_accuracy <- function(object, newdata, newdata.label, center.sca
 
 
 
-#' Title rbioUtil_perm_plot
+#' @title rbioUtil_perm_plot
 #'
 #' @description Plotting function for permutation test results.
 #' @param perm_res Permutation test results object. The object should be either \code{rbiosvm_perm}, or \code{rbiomvr_perm} classes.
@@ -198,7 +198,7 @@ rbioUtil_perm_plot <- function(perm_res, ...){
 }
 
 
-#' Title rbioUtil_perm_plot.rbiosvm_perm
+#' @title rbioUtil_perm_plot.rbiosvm_perm
 #'
 #' @rdname rbioUtil_perm_plot
 #' @method rbioUtil_perm_plot rbiosvm_perm
@@ -243,7 +243,7 @@ rbioUtil_perm_plot.rbiosvm_perm <- function(perm_res, plot.SymbolSize = 2,
 }
 
 
-#' Title rbioUtil_perm_plot.rbiomvr_perm
+#' @title rbioUtil_perm_plot.rbiomvr_perm
 #'
 #' @rdname rbioUtil_perm_plot
 #' @method rbioUtil_perm_plot rbiomvr_perm
@@ -290,7 +290,7 @@ rbioUtil_perm_plot.rbiomvr_perm <- function(perm_res, plot.SymbolSize = 2,
 }
 
 
-#' Title rbioUtil_perm_plot.default
+#' @title rbioUtil_perm_plot.default
 #'
 #' @rdname rbioUtil_perm_plot
 #' @method rbioUtil_perm_plot default
@@ -362,18 +362,18 @@ rbioUtil_perm_plot.default <- function(baseplt,
 
 #' @title rbioUtil_classplot
 #'
-#' @description Classification plot function for classification prediction. The function uses \code{prediction} object generated from \code{\link{rbioClass_plsda_predict}} or \code{\link{rbioClass_svm_predict}} to generate classification probablity pie charts.
+#' @description Classification plot function for classification prediction. The function uses \code{prediction} object generated from \code{\link{rbioClass_plsda_predict}} or \code{\link{rbioClass_svm_predict}} to generate classification probability pie charts.
 #' @param pred.object A \code{prediction} object, which can be obtained from function \code{\link{rbioClass_plsda_predict}}.
 #' @param export.name String. Optional user defined export name prefix. Default is \code{NULL}.
-#' @param multi_plot.ncol Number of columns on one figure page. Default is \code{nrow(pred.obj)}.
+#' @param multi_plot.ncol Number of columns on one figure page. Default is \code{nrow(pred.obj$raw.newdata)}.
 #' @param multi_plot.nrow Number of rows on one figure page. Default is \code{1}.
 #' @param multi_plot.legend.pos The legend position. Only effective when multi-plot is generated. Options are \code{"bottom"}, \code{"top"}, \code{"left"} and \code{"right"}. Default is \code{"bottom"}.
 #' @param plot.Title Plot title. Default is \code{FALSE}.
 #' @param plot.titleSize The font size of the plot title. Default is \code{10}.
 #' @param plot.probLabelSize The size of the sample label. Default is \code{2}.
 #' @param plot.probLabel.padding The padding between sample symbol and the label. Default is \code{0.5}.
-#' @param plot.probLabel.outside If to put the probability label outside of the pies. Default is \code{"TRUE"}.
-#' @param plot.probLabel.outside.nudge Set only when \code{plot.probLabel.outside = TRUE}, adjustment to nudge the starting position of each label. Default is \code{"1.5"}.
+#' @param plot.probLabel.outside If to put the probability label outside of the pies. Default is \code{FALSE}.
+#' @param plot.probLabel.outside.nudge Set only when \code{plot.probLabel.outside = TRUE}, adjustment to nudge the starting position of each label. Default is \code{1.5}.
 #' @param plot.fontType The type of font in the figure. Default is "sans". For all options please refer to R font table, which is available on the website: \url{http://kenstoreylab.com/?page_id=2448}.
 #' @param plot.SymbolSize Symbol size. Default is \code{2}.
 #' @param plot.legendSize Legend size. Default is \code{9}.
@@ -402,7 +402,7 @@ rbioUtil_classplot <- function(pred.obj, export.name = NULL,
                               plot.Width = 170, plot.Height = 150,
                               verbose = TRUE){
   ## check arguments
-  if (!any(class(pred.obj) %in% "prediction")) stop("pred.obj needs to be a  \"prediction\" class. Use functions like rbioClass_plsda_predict() to generate one.")
+  if (!any(class(pred.obj) %in% "prediction")) stop("pred.obj needs to be a \"prediction\" class. Use functions like rbioClass_plsda_predict() to generate one.")
   if (pred.obj$model.type != "classification") stop("the function only supports \"classification\".")
   if (is.null(export.name)){
     export.name <- deparse(substitute(pred.obj))
@@ -493,12 +493,12 @@ convertToFactor <- function(dfm, cols) {
 #' y <- dummy(y)
 #' }
 #' @export
-dummy <- function (x, drop2nd = FALSE){  # integrate into the main function eventually
+dummy <- function(x, drop2nd = FALSE){  # integrate into the main function eventually
   if (!is.factor(x)){  # use this one for the arguments
     stop("'x' should be a factor")
   }
   y <- model.matrix(~x - 1)
-  # below: remove unecessary array attributes
+  # below: remove unnecessary array attributes
   colnames(y) <- gsub("^x", "", colnames(y))
   attributes(y)$assign <- NULL
   attributes(y)$contrasts <- NULL
@@ -516,9 +516,9 @@ dummy <- function (x, drop2nd = FALSE){  # integrate into the main function even
 #' @param data data.frame. Input data.frame.
 #' @param cols str or vector of strings. Column names to encode.
 #' @param export_mode str. Export as data.table or data.frame. Default is \code{"dfm"}.
-#' @return data.frame with columns one hot encoded.
+#' @return data.frame with columns one-hot encoded.
 #' @details
-#'  The output data.frame has all the data of the inoput data, as opposed to just encoded columns.
+#'  The output data.frame has all the data of the input data, as opposed to just encoded columns.
 #' @importFrom mltools one_hot
 #' @importFrom data.table data.table
 #' @examples
@@ -548,7 +548,7 @@ rbioUtil_onehotEncoding <- function(data, cols, export_mode = c("dfm", "dt")) {
 #'
 #' @description Extract n'th character from string from right.
 #' @param x str. Input string.
-#' @param n int. Optional user defined export name prefix. Default is \code{NULL}.
+#' @param n int. Number of characters to extract from the right end of the string.
 #' @return character extracted from string.
 #' @examples
 #' \dontrun{
@@ -562,7 +562,7 @@ substr_right <- function(x, n){
 
 #' @title na_summary
 #'
-#' @description NA ration summary.
+#' @description NA ratio summary.
 #' @param data data.frame, matrix list of data.frames or matrices. Input data.
 #' @param by str. Summarize by row or column. Default is \code{"row"}.
 #' @return Vector or list of vector of NA ratios.
@@ -572,7 +572,7 @@ substr_right <- function(x, n){
 #' }
 #' @export
 na_summary <- function(data, by = c("row", "col")) {
-  if (length(by) >1) stop("only set one value for \"by\". ")
+  if (length(by) > 1) stop("only set one value for \"by\". ")
   by <- match.arg(by)
 
   if ("list" %in% class(data)) {
@@ -593,12 +593,9 @@ na_summary <- function(data, by = c("row", "col")) {
     )
 
   } else if (any(c("data.frame", "matrix") %in% class(data))) {
-    out <- vector()
     switch(by,
            row = {
-             for (i in 1:length(out)) {
-               out <- rowSums(is.na(data))/ncol(data)
-             }
+             out <- rowSums(is.na(data))/ncol(data)
            },
            col = {
              out <- colSums(is.na(data))/nrow(data)
@@ -615,12 +612,12 @@ na_summary <- function(data, by = c("row", "col")) {
 #' @param object A SVM model object, in \code{rbiosvm} class.
 #' @param newdata Input data to be classified. Make sure it is a \code{matrix} class and has the same variables as the model, i.e. same number of columns as the training data.
 #' @param col_idx Probability column (i.e. label or outcome) index or name for which the probability vector is extracted.
-#' @param ... Additional parameters for the \code{e1071:::predict.svm} method.
+#' @param ... Additional parameters for the \code{e1071mc:::predict.svm} method.
 #' @details
 #'    1. \code{newdata} should not include outcome column.
 #'    2. \code{newdata} should be 0-1 scaled.
 #'    3. \code{newdata} will be standardized using training data's col mean and sd, if the input \code{rbiosvm} model \code{object} contains standardization information:
-#'       \code{object$center.scaledX}.This means the model was trainined using standardization.
+#'       \code{object$center.scaledX}. This means the model was trained using standardization.
 #' @return Vector or data frame of prediction probabilities.
 rbio_shap_svm_label_prob <- function(object, newdata, col_idx = NULL, ...) {
   # --- arg check ---
@@ -628,11 +625,11 @@ rbio_shap_svm_label_prob <- function(object, newdata, col_idx = NULL, ...) {
 
   # --- prediction ---
   if (!is.null(object$center.scaledX)) {
-    x <-  t((t(newdata) - object$center.scaledX$meanX) / object$center.scaledX$columnSD)
+    x <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
   } else {
     x <- newdata
   }
-  pred <- e1071:::predict.svm(object, x, probability = TRUE, ...)
+  pred <- e1071mc:::predict.svm(object, x, probability = TRUE, ...)
   prob_dfm <- attr(pred, "probabilities")
 
   # --- prob extraction ---
@@ -647,7 +644,7 @@ rbio_shap_svm_label_prob <- function(object, newdata, col_idx = NULL, ...) {
 
 #' @title shap_g_theme_helper
 #' @description
-#'    A helper function to set the plot themes for the \code{\link{rbioClass_svm_shap_aggreated}} function.
+#'    A helper function to set the plot themes for the \code{\link{rbioClass_svm_shap_aggregated}} function.
 #' @import ggplot2
 #' @return \code{ggplot2} graph object.
 shap_g_theme_helper <- function(g,
@@ -677,7 +674,7 @@ shap_g_theme_helper <- function(g,
 
 #' @title sv_importance_shapviz
 #' @description
-#' A alternative version of \code{sv_importance} function from \code{shapviz} package
+#' An alternative version of \code{sv_importance} function from \code{shapviz} package
 #'
 #' @details
 #'    Mainly to add custom graphic settings to the original function
@@ -739,7 +736,7 @@ sv_importance_shapviz <- function(object, kind = c("bar", "beeswarm", "both", "n
       shapviz:::.get_color_scale(
         viridis_args = viridis_args,
         bar = !is.null(color_bar_title),
-        ncol = length(unique(df$color))   # Special case of constant feature values
+        ncol = length(unique(df$color))  # Special case of constant feature values
       ) +
       ggplot2::labs(
         x = "SHAP value", y = ggplot2::element_blank(), color = color_bar_title
@@ -759,7 +756,7 @@ sv_importance_shapviz <- function(object, kind = c("bar", "beeswarm", "both", "n
         size = number_size
       ) +
       ggplot2::scale_x_continuous(
-        expand = ggplot2::expansion(mult = 0.05 + c(0.12 *!is_bar, 0.09 * is_bar))
+        expand = ggplot2::expansion(mult = 0.05 + c(0.12 * !is_bar, 0.09 * is_bar))
       )
   }
   p
@@ -811,4 +808,343 @@ sv_importance_shapviz <- function(object, kind = c("bar", "beeswarm", "both", "n
     fold_sums[best_fold] <- fold_sums[best_fold] + gmean
   }
   return(fold_assignment2)
+}
+
+
+#' @title zcore_minmax
+#'
+#' @description A faster, drop-in replacement for \code{\link{center_scale}} that supports
+#'   both z-score standardization and min-max normalization, applied to matrix or data.frame
+#'   input. Unlike \code{center_scale}, it (i) is built entirely on compiled \pkg{matrixStats}
+#'   primitives plus \code{\link[base]{sweep}} instead of the base \code{\link[base]{scale}} /
+#'   double-transpose idiom, (ii) exposes the fitted parameters (column means, SDs, and the
+#'   min/max bounds) so the same transform can be re-applied to new data, and (iii) lets the
+#'   user choose z-score, min-max, or both.
+#'
+#' @param x A \code{"matrix"} or \code{"data.frame"} (or a 1-D numeric vector, treated as a
+#'   single column). Conventionally rows are samples and columns are features. All columns must
+#'   be numeric (or coercible without information loss); non-numeric data raises an error.
+#' @param zscore Logical. Whether to apply z-score standardization,
+#'   \eqn{(x - \bar{x}) / s_x} (column mean \eqn{0}, SD \eqn{1}). Default is \code{TRUE}.
+#'   This replaces the \code{scale} argument of the legacy \code{center_scale}.
+#' @param minmax Logical. Whether to apply min-max normalization,
+#'   \eqn{(x - \min(x)) / (\max(x) - \min(x))}, mapping each column to \eqn{[0, 1]}.
+#'   Default is \code{FALSE}. At least one of \code{zscore} or \code{minmax} must be
+#'   \code{TRUE}.
+#' @param na.rm Logical. If \code{TRUE} (default) missing values are ignored when fitting the
+#'   parameters and a warning is issued listing how many are present. If \code{FALSE}, any
+#'   missing value raises an error.
+#' @param verbose Logical. Whether to print progress messages. Default is \code{TRUE}. This
+#'   controls messages only, not warnings or errors.
+#'
+#' @return A list (S3 class \code{"zcore_minmax"}) with:
+#' \describe{
+#'   \item{centerX}{The transformed data as a numeric matrix (z-score first, then min-max).}
+#'   \item{zscore}{The \code{zscore} flag that was used.}
+#'   \item{meanX}{Per-column means used for centering, or \code{NULL} if \code{zscore = FALSE}.}
+#'   \item{columnSD}{Per-column (SDs) used for scaling, or \code{NULL} if \code{zscore = FALSE}.}
+#'   \item{minmax}{The \code{minmax} flag that was used.}
+#'   \item{colMin}{Per-column minima of the (optionally) z-scored data used for min-max, or
+#'     \code{NULL} if \code{minmax = FALSE}.}
+#'   \item{colMax}{Per-column maxima of the (optionally) z-scored data used for min-max, or
+#'     \code{NULL} if \code{minmax = FALSE}.}
+#'   \item{n.na}{Number of missing values found in \code{x} (0 if none).}
+#' }
+#'
+#' @details
+#'   \strong{Re-applying the transform to new data.} The returned object carries the fitted
+#'   parameters, so the identical transform can be reproduced on new data:
+#' \preformatted{
+#'   x_train <- zcore_minmax(train, zscore = TRUE, minmax = TRUE)
+#'   z <- sweep(sweep(new, 2, x_train$meanX, "-"), 2, x_train$columnSD, "/")
+#'   if (x_train$minmax)
+#'     z <- sweep(sweep(z, 2, x_train$colMin, "-"), 2, (x_train$colMax - x_train$colMin), "/")
+#' }
+#'
+#'   \strong{Transform order: z-score first, then min-max.} When both transforms are requested
+#'   they are always applied in the order z-score \eqn{\rightarrow} min-max. The rationale:
+#' \itemize{
+#'   \item Min-max guarantees the \eqn{[0, 1]} range only when it is the \emph{last} step.
+#'     Applying z-score after min-max reintroduces negative and unbounded values, destroying
+#'     that guarantee. So to keep min-max's \eqn{[0, 1]} property, min-max must run last.
+#'   \item Z-scoring first puts every feature on a common statistical footing (mean
+#'     \eqn{0}, variance \eqn{1}) before the bounds are computed, so features of different
+#'     raw scales and spreads contribute comparably when the [0, 1] stretch is applied.
+#'     This is the regime the distance/regularization models in this package (SVM, PLS-DA)
+#'     assume.
+#'   \item The two orders are not commutative: \code{zscore} then \code{minmax} yields
+#'     \eqn{[0, 1]} data whose per-feature shape is the standardized shape; \code{minmax}
+#'     then \code{zscore} yields unstandardized, unbounded data. The chosen order is the only
+#'     one that preserves min-max's defining property while still standardizing first.
+#' }
+#'
+#'   \strong{Speed.} The legacy \code{center_scale} used the base \code{scale()} and a
+#'   double \code{t()} transpose. This function uses compiled \pkg{matrixStats} routines
+#'   (\code{colMeans2}, \code{colSds}, \code{colMins}, \code{colMaxs}) together with
+#'   \code{\link[base]{sweep}}, which is faster and avoids the double transpose. Column-wise
+#'   \code{sweep} is also used (rather than \code{matrix - vector} or
+#'   \code{matrix / vector}) to avoid R's column-wise recycling, which would
+#'   silently mis-align a length-\eqn{p} vector against an \eqn{n \times p} matrix
+#'   when \eqn{n != p}.
+#'
+#' @importFrom matrixStats colMeans2 colSds colMins colMaxs
+#'
+#' @examples
+#' \dontrun{
+#' # z-score only (drop-in for center_scale(x, scale = TRUE))
+#' res <- zcore_minmax(x, zscore = TRUE, minmax = FALSE)
+#' centered <- res$centerX
+#'
+#' # z-score then min-max
+#' res2 <- zcore_minmax(x, zscore = TRUE, minmax = TRUE)
+#'
+#' # re-apply the fitted transform to new data
+#' new_z <- sweep(sweep(newdata, 2, res2$meanX, "-"), 2, res2$columnSD, "/")
+#' new_z <- sweep(sweep(new_z, 2, res2$colMin, "-"), 2, (res2$colMax - res2$colMin), "/")
+#' }
+#'
+#' @export
+zcore_minmax <- function(x,
+                         zscore = TRUE,
+                         minmax = FALSE,
+                         na.rm = TRUE,
+                         verbose = TRUE) {
+  # ---- argument validation ----
+  if (!is.logical(zscore) || length(zscore) != 1L || is.na(zscore))
+    stop("`zscore` must be a single TRUE or FALSE.")
+  if (!is.logical(minmax) || length(minmax) != 1L || is.na(minmax))
+    stop("`minmax` must be a single TRUE or FALSE.")
+  if (!is.logical(na.rm) || length(na.rm) != 1L || is.na(na.rm))
+    stop("`na.rm` must be a single TRUE or FALSE.")
+  if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose))
+    stop("`verbose` must be a single TRUE or FALSE.")
+  if (!zscore && !minmax)
+    stop("at least one of 'zscore' or 'minmax' must be TRUE.")
+
+  # ---- input coercion ----
+  # matrix: keep as-is; data.frame: require all-numeric then coerce; vector: single column.
+  if (is.data.frame(x)) {
+    non_num <- names(which(!vapply(x, is.numeric, logical(1))))
+    if (length(non_num) > 0L)
+      stop("input data.frame contains non-numeric column(s): ",
+           paste(non_num, collapse = ", "), ". All columns must be numeric.")
+    x <- as.matrix(x, mode = "numeric")   # fast path, preserves colnames
+  } else if (is.matrix(x)) {
+    if (!is.numeric(x))
+      stop("input matrix must be numeric.")
+  } else if (is.vector(x)) {
+    if (!is.numeric(x))
+      stop("input vector must be numeric.")
+    x <- matrix(x, nrow = length(x), ncol = 1L)
+  } else {
+    stop("`x` must be a matrix, data.frame or numeric vector.")
+  }
+
+  if (nrow(x) == 0L || ncol(x) == 0L)
+    stop("input 'x' must be non-empty (at least one row and one column).")
+
+  if (is.null(colnames(x)))
+    colnames(x) <- paste0("feature_", seq_len(ncol(x)))
+
+  # ---- missing-value handling ----
+  x_na <- sum(is.na(x), na.rm = TRUE)
+  if (x_na > 0L) {
+    if (na.rm) {
+      warning("found ", x_na, " missing value(s) in 'x'; fitting parameters with na.rm = TRUE.")
+    } else {
+      stop("found ", x_na, " missing value(s) in 'x'; set na.rm = TRUE to ignore them.")
+    }
+  }
+
+  z <- x
+
+  # ---- z-score step (first) ----
+  if (zscore) {
+    if (verbose) cat("z-score standardization applied.\n")
+    col_mean <- matrixStats::colMeans2(z, na.rm = na.rm)
+    col_sd <- matrixStats::colSds(z, center = col_mean, na.rm = na.rm)
+    if (any(abs(col_sd) < .Machine$double.eps^0.5))
+      warning("Scaling with (near) zero standard deviation in one or more columns.")
+    # sweep does column-wise ops without R's column-recycling pitfall
+    z <- sweep(sweep(z, 2, col_mean, "-"), 2, col_sd, "/")
+  } else {
+    col_mean <- NULL
+    col_sd <- NULL
+  }
+
+  # ---- min-max step (second) ----
+  if (minmax) {
+    if (verbose) cat("min-max normalization applied (after z-score).\n")
+    col_min <- matrixStats::colMins(z, na.rm = na.rm)
+    col_max <- matrixStats::colMaxs(z, na.rm = na.rm)
+    denom <- col_max - col_min
+    if (any(abs(denom) < .Machine$double.eps^0.5))
+      warning("Min-max with (near) zero range in one or more columns (constant feature).")
+    z <- sweep(sweep(z, 2, col_min, "-"), 2, denom, "/")
+  } else {
+    col_min <- NULL
+    col_max <- NULL
+  }
+
+  # ---- output (same list form as center_scale, plus min-max params) ----
+  out <- list(
+    centerX = z,
+    zscore = zscore,
+    meanX = col_mean,
+    columnSD = col_sd,
+    minmax = minmax,
+    colMin = col_min,
+    colMax = col_max,
+    n.na = x_na
+  )
+  class(out) <- "zcore_minmax"
+  out
+}
+
+
+#' @title print.zcore_minmax
+#'
+#' @rdname zcore_minmax
+#' @param x A \code{"zcore_minmax"} object returned by \code{\link{zcore_minmax}}.
+#' @param ... Ignored.
+#' @return Invisible \code{x}.
+#' @export
+print.zcore_minmax <- function(x, ...) {
+  cat("zcore_minmax result\n")
+  cat("  transformed matrix:  ", nrow(x$centerX), " samples x ", ncol(x$centerX), " features\n", sep = "")
+  cat("  zscore:              ", x$zscore, "\n", sep = "")
+  cat("  minmax:              ", x$minmax, "\n", sep = "")
+  cat("  order:               ", if (x$zscore && x$minmax) "z-score -> min-max" else
+      if (x$zscore) "z-score only" else "min-max only", "\n", sep = "")
+  cat("  missing values:      ", x$n.na, "\n", sep = "")
+  if (x$zscore)
+    cat("  fitted params:       meanX (", ncol(x$centerX), " values), columnSD (", ncol(x$centerX), " values)\n", sep = "")
+  if (x$minmax)
+    cat("  fitted params:       colMin, colMax (", ncol(x$centerX), " values each)\n", sep = "")
+  invisible(x)
+}
+
+
+#' Re-apply a fitted \code{zcore_minmax} transform to new data.
+#'
+#' @description Internal helper that mirrors \code{\link{zcore_minmax}}'s fitted parameters
+#'   to new data, preserving the stored transform order (z-score first, then min-max). It is
+#'   the single, consistent way to transform test / new data with the parameters fitted on the
+#'   training set, and supersedes the legacy ad-hoc expression
+#'   \code{t((t(newdata) - object$center.scaledX$meanX) / object$center.scaledX$columnSD)},
+#'   which only re-applied the z-score step and ignored min-max.
+#'
+#' @param x A \code{"newdata"} matrix or data.frame to transform. Conventionally rows are
+#'   samples, columns are features; must have the same number of columns as the fitted params.
+#' @param params A fitted parameters list as returned by \code{\link{zcore_minmax}} (i.e. an
+#'   \code{"rbiosvm"} object's \code{center.scaledX} element, or a \code{zcore_minmax} result).
+#'   Recognised fields: \code{zscore}, \code{minmax}, \code{meanX}, \code{columnSD},
+#'   \code{colMin}, \code{colMax}.
+#' @param verbose Logical. Whether to print progress messages. Default is \code{TRUE}.
+#'
+#' @return A numeric matrix with the same dimensions as \code{x}, transformed using the stored
+#'   parameters in the order z-score \eqn{\rightarrow} min-max.
+#'
+#' @details
+#'   The function is legacy-safe: if the fitted parameters carry a \code{minmax} flag but
+#'   \code{colMin} and \code{colMax} are \code{NULL} (e.g. a model built before min-max support),
+#'   only the z-score step is applied and a warning is issued, reproducing the historical
+#'   z-score-only behaviour. A NULL or empty \code{params} returns \code{x} unchanged, matching
+#'   \code{center.scale = FALSE} behaviour.
+#'
+#' @keywords internal
+.apply_zcore_minmax <- function(x, params, verbose = TRUE) {
+  if (is.null(params) || length(params) == 0L)
+    return(x)
+
+  # data.frame -> matrix (all numeric), matching the legacy re-application path;
+  # a 1-D numeric vector (e.g. a fold that selected a single feature) is treated as one column.
+  if (is.data.frame(x)) {
+    non_num <- names(which(!vapply(x, is.numeric, logical(1))))
+    if (length(non_num) > 0L)
+      stop("input data.frame contains non-numeric column(s): ",
+           paste(non_num, collapse = ", "), ".")
+    x <- as.matrix(x, mode = "numeric")
+  } else if (is.numeric(x) && is.null(dim(x))) {
+    x <- matrix(x, nrow = length(x), ncol = 1L)
+  } else if (!is.matrix(x)) {
+    stop("'x' must be a matrix, data.frame or numeric vector.")
+  }
+
+  out <- x
+
+  # ---- z-score step (first), if fitted ----
+  if (!is.null(params$meanX) && !is.null(params$columnSD)) {
+    if (verbose) cat("Re-applying z-score with training-data column mean and SD.\n")
+    # sweep avoids R's column-wise recycling pitfall (length-p vs n x p)
+    out <- sweep(sweep(out, 2L, params$meanX, "-"), 2L, params$columnSD, "/")
+  }
+
+  # ---- min-max step (last), if fitted and bounds available ----
+  if (!is.null(params$colMin) && !is.null(params$colMax)) {
+    denom <- params$colMax - params$colMin
+    if (verbose) cat("Re-applying min-max with training-data column min/max bounds.\n")
+    out <- sweep(sweep(out, 2L, params$colMin, "-"), 2L, denom, "/")
+  } else if (isTRUE(params$minmax)) {
+    # min-max was requested at fit time but bounds are missing (legacy object) -> z-score only
+    warning("min-max was requested at fit time but colMin/colMax are missing; ",
+            "re-applying z-score only (legacy behaviour).")
+  }
+
+  out
+}
+
+
+#' Subset a fitted \code{zcore_minmax} transform to a set of columns.
+#'
+#' @description Internal helper that restricts a fitted \code{\link{zcore_minmax}}
+#'   object to the columns named in \code{cols}, so the transform can be
+#'   re-applied (via \code{\link{.apply_zcore_minmax}}) to a
+#'   data matrix holding only those columns. Needed in the nested CV wrappers,
+#'   where the transform is fitted on the full (constant-column-removed)
+#'   training matrix but only the feature-selection subset is modelled/tested.
+#'   The transform is strictly column-wise, so the subset parameters are exact.
+#'
+#' @param params A fitted parameters list as returned by \code{\link{zcore_minmax}}.
+#'   \code{NULL} is returned unchanged.
+#' @param cols Column names to keep.
+#'
+#' @return A copy of \code{params} with \code{centerX}, \code{meanX}, \code{columnSD},
+#'   \code{colMin} and \code{colMax} restricted to \code{cols} (NULL fields stay NULL).
+#'
+#' @keywords internal
+.subset_zcore_minmax <- function(params, cols) {
+  if (is.null(params)) return(params)
+  params$centerX  <- params$centerX[, cols, drop = FALSE]
+  params$meanX    <- params$meanX[cols]
+  params$columnSD <- params$columnSD[cols]
+  params$colMin   <- params$colMin[cols]
+  params$colMax   <- params$colMax[cols]
+  params
+}
+
+#' @title .suppress_dup_ids_warning
+#'
+#' @description Suppresses the e1071mc "unique sample IDs below folds" warning
+#'   that its internal \code{.svm_mc_assign_folds()} emits during
+#'   \code{tune()}/\code{tune_mc()} fold construction. \code{\link{rbioClass_svm}}
+#'   already warns about the same condition up front (before the grid search),
+#'   so without this filter the user would see the warning twice. Every other
+#'   warning raised while evaluating \code{expr} passes through untouched.
+#'
+#' @param expr An expression to evaluate (typically a \code{tune()}/\code{tune_mc()} call).
+#'
+#' @return The value of \code{expr}.
+#'
+#' @keywords internal
+.suppress_dup_ids_warning <- function(expr) {
+  withCallingHandlers(
+    expr,
+    warning = function(w) {
+      if (grepl("^Number of unique sample IDs \\(.*\\) is less than cross \\(.*\\)",
+                conditionMessage(w))) {
+        invokeRestart("muffleWarning")
+      }
+    }
+  )
 }

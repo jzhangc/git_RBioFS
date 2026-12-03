@@ -8,6 +8,8 @@ rbioClass_svm_cv(
   x,
   y,
   center.scale = TRUE,
+  zscore = TRUE,
+  minmax = FALSE,
   kernel = c("radial", "linear", "polynomial", "sigmoid"),
   cross.k = 10,
   cross.best.model.method = c("none", "median"),
@@ -19,17 +21,29 @@ rbioClass_svm_cv(
   n_cores = parallel::detectCores() - 1,
   clusterType = c("PSOCK", "FORK"),
   randomState = NULL,
+  stratify = TRUE,
+  sampleIds = NULL,
   verbose = TRUE
 )
 }
 \arguments{
 \item{x}{Input data matrix (e.g., independent variables, predictors, features, X, etc). Make sure it is either a matrix or a dataframe.}
 
-\item{y}{Input response variable (e.g.,dependent variables, Y etc). Make sure it is \code{factor} class.}
+\item{y}{Input response variable (e.g., dependent variables, Y etc). Make sure it is \code{factor} class.}
 
-\item{center.scale}{Logical, whether center and scale the data, i.e. subtracting mean (col.mean) and dividing by standard deviation (col.sd). Default is \code{TRUE}.}
+\item{center.scale}{Logical, master switch for the input transform. When \code{TRUE} (default) the training data
+is transformed before modelling; when \code{FALSE} the data is used as-is (for data that is already
+pre-transformed). The actual transform is selected by \code{zscore} / \code{minmax}. Default is \code{TRUE}.}
 
-\item{kernel}{SVM kernel. Options are \code{"linear", "ploynomial", "radial", "sigmoid"}. Default is \code{"radial"}, aka RBF.}
+\item{zscore}{Logical. When \code{center.scale = TRUE}, whether to apply z-score standardization,
+\eqn{(x - \bar{x}) / s_x} (column mean \eqn{0}, SD \eqn{1}). Default is \code{TRUE}. When both
+\code{zscore} and \code{minmax} are \code{TRUE}, z-score is applied first, then min-max.}
+
+\item{minmax}{Logical. When \code{center.scale = TRUE}, whether to apply min-max normalization,
+\eqn{(x - \min(x)) / (\max(x) - \min(x))}, mapping each column to \eqn{[0, 1]}. Default is \code{FALSE}.
+At least one of \code{zscore} or \code{minmax} must be \code{TRUE} when \code{center.scale = TRUE}.}
+
+\item{kernel}{SVM kernel. Options are \code{"linear", "polynomial", "radial", "sigmoid"}. Default is \code{"radial"}, aka RBF.}
 
 \item{cross.k}{Fold of nested cross validation, i.e. outer loop. Default is \code{10}.}
 
@@ -48,6 +62,28 @@ rbioClass_svm_cv(
 \item{n_cores}{Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.}
 
 \item{clusterType}{Only set when \code{parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.}
+
+\item{randomState}{Optional integer seed for reproducible (outer) CV fold assignment.
+When set, \code{set.seed(randomState)} is called before the folds are drawn.
+Default is \code{NULL} (no seed; fold order is random).}
+
+\item{stratify}{Logical. Whether the inner tuning cross-validation is stratified
+(class-balanced for classification; variance-minimising for regression). When
+\code{TRUE} (default) the inner CV folds (built via the \pkg{e1071mc} fork)
+keep the overall class proportion in every fold, so a single-class fold cannot
+occur on an imbalanced data set. This is a behaviour change: tuned
+\code{cost}/\code{gamma}, reported CV accuracy/RMSE, and (because the inner CV
+drives the nested rRF-FS) the selected feature set may shift relative to the
+previous contiguous split. Default is \code{TRUE}.}
+
+\item{sampleIds}{Optional vector of group / repeated-measures identifiers, one
+per row, with \code{length} equal to \code{nrow(x)}. When supplied (overrides
+\code{stratify}) the \emph{inner} CV folds become group-aware: rows sharing an id
+are never split across inner folds. NOTE: the \emph{outer} CV folds of this
+function are row-level, so rows sharing an id can still land in different outer
+folds; for fully group-aware (non-leakage) CV of repeated-measures data use
+\code{\link{rbioClass_svm_ncv_fs_v3}}. A warning is emitted when \code{sampleIds}
+is supplied. Default is \code{NULL}.}
 
 \item{verbose}{whether to display messages. Default is \code{TRUE}. This will not affect error or warning messages.}
 }
@@ -79,7 +115,7 @@ Items for \code{rbiosvm_cv}:
      \code{cv.models}: all the CV SVM models
 
      \code{final.cv.models}: the CV SVM models selected by the \code{cross.best.model.method}.
-                             when \code{cross.best.model.method = NULL}, \code{final.cv.models} is the same as \code{cv.models}.
+                             when \code{cross.best.model.method = "none"}, \code{final.cv.models} is the same as \code{cv.models}.
 
      \code{nested.cv.models}: all the cv models with test data. NOTE: the test data is center-scaled with training data if \code{center.scale = TRUE}.
 
@@ -114,8 +150,8 @@ Cross-validation modelling and assessment for SVM modelling. It evaluates the ov
 This function is very similar to \code{\link{rbioClass_svm_ncv_fs}}.
 However, this function is intended for evaluating the final model, whereas the latter is for feature selection.
 
-When \code{cross.best.model.method = "median"}, the function only use models with accuracy/RMSE equal or better than the median valaue
-for feature count threshold. When there is no change in performance across cv models, the function behaves same as \code{cross.best.model.method = "none"}
+When \code{cross.best.model.method = "median"}, the function only uses models with accuracy/RMSE equal or better than the median value
+for feature count threshold. When there is no change in performance across cv models, the function behaves the same as \code{cross.best.model.method = "none"}
 
 The function also supports regression study, in which case, the performance metric is \code{RMSE}.
 
@@ -124,12 +160,12 @@ For classification modelling, the 10-fold CV segmentation is stratified, whereas
 \examples{
 \dontrun{
 svm_cv <- rbioClass_svm_cv(x = mydata[, -c(1:2)],
-                                     y = factor(mydata$Conditions, levels = unique(mydata$Conditions)),
-                                     center.scale = TRUE,
-                                     cross.k = 5,
-                                     tune.method = "cross",
-                                     tune.cross.k = 5,
-                                     parallelComputing = TRUE, clusterType = "FORK")
+                           y = factor(mydata$Conditions, levels = unique(mydata$Conditions)),
+                           center.scale = TRUE,
+                           cross.k = 5,
+                           tune.method = "cross",
+                           tune.cross.k = 5,
+                           parallelComputing = TRUE, clusterType = "FORK")
 
 }
 }

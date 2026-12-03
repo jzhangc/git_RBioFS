@@ -202,6 +202,47 @@ rbioFS_rf_SFS <- function(objTitle = "x_vs_tgt",
   training <- data.frame(x, check.names = FALSE)
   tgt <- y
 
+  ## minimum feature guard (D1 secondary defect): with fewer than 3
+  ## features randomForest fails at the C level (p = 2 -> mtry = 1,
+  ## "cptable" replacement error). There is nothing to eliminate, so keep
+  ## all features and skip the RF loop (reachable when the univariate
+  ## screen passes exactly 2 features into SFS).
+  if (ncol(training) < 3){
+    cat("Fewer than 3 features provided. Skipping SFS and using all features.\n")
+    minfeatures <- colnames(training)
+    sfsmatrix <- training
+    runtime <- Sys.time() - start_time
+    if (is.factor(y)){
+      err_type <- "OOB"
+    } else {
+      err_type <- "MSE"
+    }
+    display_time <- strftime(as.POSIXct("00:00:00", format="%H:%M:%S") +
+                              runtime, format="%H:%M:%S")
+    attr(display_time, "format") <-"hms"
+    ooberrsummary <- data.frame(Features = seq_len(ncol(training)), Mean = NA_real_,
+                                SD = NA_real_, SEM = NA_real_, stringsAsFactors = FALSE)
+    outlst <- list(selected_features = minfeatures,
+                   feature_subsets_with_min_OOBerror_plus_1SD = seq_len(ncol(training)),
+                   error_evaluation_type = err_type,
+                   ntree = nTree,
+                   rf_iteration = nTimes,
+                   error_summary = ooberrsummary,
+                   SFS_training_data_matrix = sfsmatrix,
+                   SFS_run_time = display_time)
+    class(outlst) <- "rf_sfs"
+
+    ## export to files (same artifacts as the normal path; statistics are
+    ## NA because no RF was run)
+    write.csv(file = paste0(objTitle, ".SFS.error_table.csv"), outlst$error_summary , row.names = FALSE)
+
+    sink(file = paste(objTitle,".SFS.txt",sep = ""), append = FALSE) # dump the results to a file
+    print(outlst[!names(outlst) %in% c("error_summary", "SFS_training_data_matrix")])
+    sink() # end dump
+
+    return(assign(paste(objTitle, "_SFS", sep = ""), outlst, envir = .GlobalEnv))
+  }
+
   # ### pepare the target variable
   # tgt <- factor(as.character(y), levels = unique(y))
   #

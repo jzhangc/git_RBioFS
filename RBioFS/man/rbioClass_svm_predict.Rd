@@ -20,7 +20,11 @@ rbioClass_svm_predict(
 
 \item{newdata}{Input data to be classified. Make sure it is a \code{matrix} class and has the same variables as the model, i.e. same number of columns as the training data.}
 
-\item{center.scale.newdata}{If to center the newdata. When \code{TRUE}, it will also apply the same scaling option as the \code{object}. Default is \code{TRUE}.}
+\item{center.scale.newdata}{If to center the newdata. When \code{TRUE} (default), the newdata is re-transformed
+with the same parameters the training data was fitted with, in the stored order z-score \eqn{\rightarrow} min-max
+(i.e. \code{object$center.scaledX$meanX}/\code{$columnSD} and, when min-max was used at fit time,
+\code{$colMin}/\code{$colMax}). When \code{FALSE}, the newdata is used as-is (assumed already transformed).
+Default is \code{TRUE}.}
 
 \item{export.name}{String. Optional user defined export name prefix. Default is \code{NULL}.}
 
@@ -39,7 +43,7 @@ A \code{prediction} object. The items of the object are:
 
 \code{classifier.class}
 
-\code{predited.value}
+\code{predicted.value}
 
 \code{tot.predict.RMSE}
 
@@ -66,7 +70,7 @@ Although optional, the \code{newdata} matrix should be centered prior to testing
          The option \code{center.scale.newdata = FALSE} is for the already centered the data matrix. This center.scale process should use training data's
          column mean and column standard deviation.
 
-         The default posterior probability calculation method \code{"logistic"} is the \code{e1071} package's implementation of logistic regression model.
+         The default posterior probability calculation method \code{"logistic"} is the \code{e1071mc} package's implementation of logistic regression model.
          See \code{\link{rbioClass_plsda_predict}} for description for "Bayes" and "softmax" method.
 
          If \code{sampleID.vector = NULL} or missing, the function uses row numbers as label.
