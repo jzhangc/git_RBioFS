@@ -660,7 +660,7 @@ rbioClass_svm_ncv_fs <- function(x, y,
       # which() (not the raw logical) so that NA P.Values (e.g. from NaN
       # expression values after log2 transform) are dropped instead of
       # surviving as NA "feature" names that break the column subsetting
-      uni_sig_fs <- as.character(cv_fit_dfm[which(cv_fit_dfm$P.Value < pcutoff), "feature"])
+      uni_sig_fs <- as.character(cv_fit_dfm[which(cv_fit_dfm$P.Value <= pcutoff), "feature"])
 
       if (length(uni_sig_fs) == 0) {
         stop("\nNo statistically significant features found. Try running with larger uni.alpha value, or univariate.fs = FALSE.")
@@ -1267,7 +1267,7 @@ rbioClass_svm_ncv_fs_v2 <- function(x, y,
       # which() (not the raw logical) so that NA P.Values (e.g. from NaN
       # expression values after log2 transform) are dropped instead of
       # surviving as NA "feature" names that break the column subsetting
-      uni_sig_fs <- as.character(cv_fit_dfm[which(cv_fit_dfm$P.Value < pcutoff), "feature"])
+      uni_sig_fs <- as.character(cv_fit_dfm[which(cv_fit_dfm$P.Value <= pcutoff), "feature"])
 
       if (length(uni_sig_fs) == 0) {
         stop("No statistically significant features found. Try running with larger uni.alpha value, or univariate.fs = FALSE.")
@@ -1865,7 +1865,7 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
       # which() (not the raw logical) so that NA P.Values (e.g. from NaN
       # expression values after log2 transform) are dropped instead of
       # surviving as NA "feature" names that break the column subsetting
-      uni_sig_fs <- as.character(cv_fit_dfm[which(cv_fit_dfm$P.Value < pcutoff), "feature"])
+      uni_sig_fs <- as.character(cv_fit_dfm[which(cv_fit_dfm$P.Value <= pcutoff), "feature"])
 
       if (length(uni_sig_fs) == 0) {
         stop("\nNo statistically significant features found. Try running with larger uni.alpha value, or univariate.fs = FALSE.")
