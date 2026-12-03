@@ -104,7 +104,7 @@ Update log
         - rbioFS_PCA_app() updated with 3D score plots
         - When set, rbioFS_PCA() also displays loadingplot when using more than 2 PCs
     
-    (ADDED)
+    0.8.3 (December.3.2026)
       - New rRF-FS and CV-rRF-FS-SVM function(s)
         - rbioClass_svm_ncv_fs_v3() added to acommodate samples with same sample IDs to be kept together in the same fold during cross-validation
         - rbioClass_svm_ncv_fs_v3() updated with more clearer messaging
