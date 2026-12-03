@@ -159,6 +159,9 @@ Update log
           - limma::contrasts.fit is now namespaced (the contrast path was dead in the installed package)
           - NA P.Values (e.g. from NaN expression values after the log2 transform) are dropped instead of surviving as NA feature names
         - Explicit NaN/Inf guard for the univariate FS path (uni.log2trans = TRUE) of rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3(): input values below -2 are now rejected with a message that names the affected feature count (previously they produced NaN entries, NA P.Values and silently dropped features)
+         - A bug fixed for the in-fold univariate feature selection of rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where, when exactly one feature passed the FDR screen, the selection (P.Value < pcutoff) excluded that feature itself (pcutoff equals its own raw P) and the fold stopped with "No statistically significant features found" even though a significant feature existed: the selection now uses P.Value <= pcutoff
+         - rbioFS_rf_initialFS() and rbioFS_rf_SFS() now return early with all features kept when the input has fewer than 3 features, instead of letting randomForest hit a C-level error at p = 2 (mtry = 1) that the CV wrappers had to catch and recover from
+         - A bug fixed for the outer feature selection loop of rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() where a failing fold k only surfaced after the remaining folds had already run (deferred error propagation): the loop is now sequential and aborts at the failing fold
 
       - Update to PCA function(s)
         - rbioFS_PCA() now exports a "rbiofs_pca" class object
@@ -177,6 +180,7 @@ Update log
         - e1071 is fully removed as a depencency, replaced by e1071mc (https://github.com/jzhangc/e1071mc)
         - README.md updated with installation via the pak package
         - testthat (>= 3.0.0) added to Suggests: (test-only dependency)
+         - Regression test added for the in-fold univariate pcutoff edge and the fewer-than-3-features RF guard (test-rbioClass_svm_ncv_fs_uni_pcutoff.R)
         - man/ and NAMESPACE regenerated with roxygen2 after the roxygen comment fixes above (documentation-only changes)
 
 
