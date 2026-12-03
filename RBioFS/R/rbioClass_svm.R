@@ -782,7 +782,7 @@ rbioClass_svm_ncv_fs <- function(x, y,
     cat("Nested CV rRF-FS: \n")
   }
   nested_cvfs.list <- vector(mode = "list", length = cross.k)
-  nested_cvfs.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %do% nested_cvfs_func(i)
+  for (i in 1:cross.k) nested_cvfs.list[[i]] <- nested_cvfs_func(i)
   names(nested_cvfs.list) <- paste0("cv_fold_", c(1:cross.k))
 
   if (verbose) cat(paste0("SVM for nested CV rRF-FS assessment (", cross.k, " iterations)..."))
@@ -1984,7 +1984,7 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
     cat("Nested CV rRF-FS: \n")
   }
   nested_cvfs.list <- vector(mode = "list", length = cross.k)
-  nested_cvfs.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %do% nested_cvfs_func(i)
+  for (i in 1:cross.k) nested_cvfs.list[[i]] <- nested_cvfs_func(i)
   names(nested_cvfs.list) <- paste0("cv_fold_", c(1:cross.k))
 
   if (verbose) cat(paste0("SVM for nested CV rRF-FS assessment (", cross.k, " iterations)..."))
