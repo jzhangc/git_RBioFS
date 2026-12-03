@@ -14,7 +14,7 @@
 # only and a test set of class A, so the "A" probability column is absent, and
 # verifies the function returns gracefully instead of crashing.
 #
-# Contract (decided 2026-11-23, see docs/session_followups_checkfixes): when
+# Contract (decided 2026-11-23, see docs/session_20261124_followups_checkfixes): when
 # nothing is analyzable the single-model functions return NULL, while the CV
 # functions strip degenerate folds and return a well-formed EMPTY list.
 # This mirrors the partial-degeneration design (folds with no analyzable
