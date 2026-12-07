@@ -1737,14 +1737,19 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
                    "). Some folds will be empty in certain iterations."))
     }
 
-    # Check that samples with the same sampleIds have the same class label
-    labels_by_group <- tapply(y, sampleIds, function(labs) unique(as.character(labs)))
-    conflicting <- names(labels_by_group)[sapply(labels_by_group, length) > 1]
-    if (length(conflicting) > 0) {
-      conflicting_details <- paste(conflicting, collapse = ", ")
-      stop(paste0("Samples with the same sample ID have different class labels (IDs: ",
-                  conflicting_details, "). ",
-                  "Samples sharing the same sample ID must have the same class label for proper cross-validation."))
+    # Check that samples with the same sampleIds have the same class label.
+    # Classification only: for a continuous (regression) y, within-group
+    # variation is expected (repeated rows of one subject carry noise), and
+    # the regression branch below assigns folds by group-mean y instead.
+    if (model_type == "classification") {
+      labels_by_group <- tapply(y, sampleIds, function(labs) unique(as.character(labs)))
+      conflicting <- names(labels_by_group)[sapply(labels_by_group, length) > 1]
+      if (length(conflicting) > 0) {
+        conflicting_details <- paste(conflicting, collapse = ", ")
+        stop(paste0("Samples with the same sample ID have different class labels (IDs: ",
+                    conflicting_details, "). ",
+                    "Samples sharing the same sample ID must have the same class label for proper cross-validation."))
+      }
     }
   }
 

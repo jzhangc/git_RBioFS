@@ -153,6 +153,7 @@ Update log
           - "rbiosvm_nestedcv" class updated with "sampleIds" and "sampleIdToFold" items for v1, v2, and v3 of rbioClass_svm_ncv_fs() functions
         - A bug fixed for rbioClass_svm_cv(), rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where the z-score/min-max transform was fitted twice (once in the CV wrapper and again inside rbioClass_svm()): the transform is now fitted once on the outer-fold training rows, the inner model is trained on the already-transformed data (center.scale = FALSE), and the test fold is re-applied with the training-fold parameters
         - sampleIds validation and messaging added to rbioClass_svm_cv(), rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v2(): length check, class label conflict check for classification modelling, and a warning that the outer CV folds are row-level (use rbioClass_svm_ncv_fs_v3() for group-aware outer folds); the input sampleIds is now stored in the "rbiosvm_nestedcv" object for rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v2() (rbioClass_svm_cv() does not store it)
+        - A bug fixed for the sampleIds validation of rbioClass_svm_ncv_fs_v3() where the class label conflict check ran unconditionally: for a continuous (regression) y, repeated rows of one subject legitimately differ (within-subject variation), so every group-aware regression run aborted with "Samples with the same sample ID have different class labels" before the regression fold-assignment branch (.assign_group_folds_simple(), folds balanced by group-mean y) could run. The check now runs for model_type == "classification" only, mirroring the gated checks in rbioClass_svm() and the ncv_fs/v2 wrappers
         - A bug fixed for rbioClass_svm_cv(), rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where the "best" RMSE summary item was stored as the accuracy summary for regression modelling
         - Univariate FS path updated for rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3():
           - Per-fold uni.sig.fs is now stored (previously the full nested CV list was referenced)
@@ -181,6 +182,7 @@ Update log
         - README.md updated with installation via the pak package
         - testthat (>= 3.0.0) added to Suggests: (test-only dependency)
          - Regression test added for the in-fold univariate pcutoff edge and the fewer-than-3-features RF guard (test-rbioClass_svm_ncv_fs_uni_pcutoff.R)
+         - Regression test added for the group-aware nested CV with a continuous y (test-rbioClass_svm_ncv_fs_v3_reg_group.R: within-group-variance regression + sampleIds completes with group-consistent folds and finite per-fold RMSE; the classification label-conflict stop still fires)
         - man/ and NAMESPACE regenerated with roxygen2 after the roxygen comment fixes above (documentation-only changes)
 
 
