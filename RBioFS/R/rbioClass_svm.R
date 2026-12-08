@@ -2040,10 +2040,14 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
                           tune.cross.k = tune.cross.k, tune.boot.n = tune.boot.n,
                           stratify = stratify, sampleIds = train_sampleIds, ...)
 
-    # processing test data: re-apply the train-fold transform to the test rows
+    # processing test data: re-apply the train-fold transform (z-score then
+    # min-max, as fitted in nested_cvfs_func, restricted to the selected
+    # features) to the test rows
     fs_test <- nested_cvfs.list[[i]]$fs_test
-    if (!is.null(fs_transform)){ # z-score then min-max, as fitted on the training rows
-      fs_test[, -1] <- .apply_zcore_minmax(fs_test[, -1], params = fs_transform, verbose = FALSE)
+    if (!is.null(fs_transform)){
+      fs_test[, -1] <- .apply_zcore_minmax(fs_test[, -1],
+                                           params = .subset_zcore_minmax(fs_transform, fs),
+                                           verbose = FALSE)
     }
     pred <- predict(cv_m, newdata = fs_test[, -1])
     if (model_type == "classification"){

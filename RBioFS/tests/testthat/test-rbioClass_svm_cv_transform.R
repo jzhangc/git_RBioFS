@@ -17,6 +17,11 @@
 #  (T4) uni.sig.fs in the nested CV output must be the per-fold univariate
 #       feature list (previously always NULL, read from the wrong list element).
 #  (T5) v3 group-aware OUTER folds: rows sharing a sampleId stay in one fold.
+#  (T1e/T1f) v3 test-fold re-application must restrict the stored fs_transform
+#       to the fold's selected features (.subset_zcore_minmax), mirroring
+#       base/v2; the old code passed the FULL params, so sweep() recycled the
+#       per-column statistics positionally whenever the screen subsetted
+#       (0.8.5-20261207 correctness fix).
 #  (T6) performance sanity: zcore_minmax is not slower than base::scale
 #       (it is built on compiled matrixStats + sweep).
 
@@ -116,6 +121,87 @@ test_that("T1d: ncv_fs (v1) test fold uses the TRAIN-fold transform", {
     observed <- as.matrix(obj$nested.cv.models[[i]]$cv_test_data[, fs, drop = FALSE])
     expect_equal(as.numeric(expected), as.numeric(observed), tolerance = 1e-10)
   }
+})
+
+# T1e: ncv_fs_v3 test-fold transform restricted to the selected features (z-score)
+test_that("T1e: ncv_fs_v3 test fold uses the TRAIN-fold transform restricted to the selected features", {
+  withr::local_dir(withr::local_tempdir())  # rRF-FS writes iteration artifacts to the CWD
+  d <- make_cv_fixture(seed = 18, n = 48)   # 5 features w/ large offsets/scales: no-op transform impossible
+  set.seed(2026)
+  obj <- rbioClass_svm_ncv_fs_v3(x = d$x, y = d$y, cross.k = 2,
+                                 rf.ifs.ntree = 50, rf.sfs.ntree = 50,
+                                 tune.method = "cross", tune.cross.k = 3,
+                                 parallelComputing = FALSE, verbose = FALSE)
+  fold <- obj$cv.fold
+  p_full <- ncol(d$x)
+  n_subset_folds <- 0L
+  for (i in 1:2) {
+    tr <- which(fold != i); te <- which(fold == i)
+    fs <- obj$nested.cv.models[[i]]$selected.features
+    if (length(fs) < p_full) n_subset_folds <- n_subset_folds + 1L
+    # the transform is column-wise, so fitting on the full training rows then
+    # subsetting the params is identical to fitting on the selected columns
+    params <- RBioFS:::.subset_zcore_minmax(
+      zcore_minmax(d$x[tr, ], zscore = TRUE, minmax = FALSE, verbose = FALSE), fs)
+    expected <- RBioFS:::.apply_zcore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
+    observed <- as.matrix(obj$nested.cv.models[[i]]$cv_test_data[, fs, drop = FALSE])
+    expect_equal(as.numeric(expected), as.numeric(observed), tolerance = 1e-10,
+                 info = paste("fold", i, "test transform mismatch"))
+    # the old code re-applied the FULL params (positional sweep recycling);
+    # whenever subsetting happened the results must actually differ, else the
+    # fixture cannot discriminate old vs fixed code
+    if (length(fs) < p_full) {
+      # suppressWarnings: the buggy call intentionally reproduces the old
+      # full-params application, whose sweep() emits "STATS is longer"
+      buggy <- suppressWarnings(RBioFS:::.apply_zcore_minmax(
+        d$x[te, fs, drop = FALSE],
+        params = zcore_minmax(d$x[tr, ], zscore = TRUE, minmax = FALSE, verbose = FALSE),
+        verbose = FALSE))
+      expect_false(isTRUE(all.equal(expected, buggy, tolerance = 1e-6)),
+                   info = paste("fold", i, "fixture does not discriminate the old bug"))
+    }
+  }
+  # non-vacuity: at least one fold must have selected fewer than all features
+  expect_true(n_subset_folds >= 1L,
+              info = "no fold subset - T1e cannot catch the fs_transform bug")
+})
+
+# T1f: T1e on the min-max path (covers the colMin/colMax subset route)
+test_that("T1f: ncv_fs_v3 test fold transform restricted to selected features (min-max)", {
+  withr::local_dir(withr::local_tempdir())  # rRF-FS writes iteration artifacts to the CWD
+  d <- make_cv_fixture(seed = 19, n = 48)
+  set.seed(2026)
+  obj <- rbioClass_svm_ncv_fs_v3(x = d$x, y = d$y, cross.k = 2,
+                                 zscore = FALSE, minmax = TRUE,
+                                 rf.ifs.ntree = 50, rf.sfs.ntree = 50,
+                                 tune.method = "cross", tune.cross.k = 3,
+                                 parallelComputing = FALSE, verbose = FALSE)
+  fold <- obj$cv.fold
+  p_full <- ncol(d$x)
+  n_subset_folds <- 0L
+  for (i in 1:2) {
+    tr <- which(fold != i); te <- which(fold == i)
+    fs <- obj$nested.cv.models[[i]]$selected.features
+    if (length(fs) < p_full) n_subset_folds <- n_subset_folds + 1L
+    params <- RBioFS:::.subset_zcore_minmax(
+      zcore_minmax(d$x[tr, ], zscore = FALSE, minmax = TRUE, verbose = FALSE), fs)
+    expected <- RBioFS:::.apply_zcore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
+    observed <- as.matrix(obj$nested.cv.models[[i]]$cv_test_data[, fs, drop = FALSE])
+    expect_equal(as.numeric(expected), as.numeric(observed), tolerance = 1e-10,
+                 info = paste("fold", i, "test transform mismatch"))
+    if (length(fs) < p_full) {
+      # suppressWarnings: the buggy call intentionally reproduces the old
+      # full-params application, whose sweep() emits "STATS is longer"
+      buggy <- suppressWarnings(RBioFS:::.apply_zcore_minmax(
+        d$x[te, fs, drop = FALSE],
+        params = zcore_minmax(d$x[tr, ], zscore = FALSE, minmax = TRUE, verbose = FALSE),
+        verbose = FALSE))
+      expect_false(isTRUE(all.equal(expected, buggy, tolerance = 1e-6)),
+                   info = paste("fold", i, "fixture does not discriminate the old bug"))
+    }
+  }
+  expect_true(n_subset_folds >= 1L,
+              info = "no fold subset - T1f cannot catch the fs_transform bug")
 })
 
 # T2: regression summaries must not be NULL and must be the RMSE summary
