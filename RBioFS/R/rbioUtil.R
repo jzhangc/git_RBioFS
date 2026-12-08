@@ -1148,3 +1148,41 @@ print.zcore_minmax <- function(x, ...) {
     }
   )
 }
+
+#' @title .fmt_fold_errors
+#'
+#' @description Internal helper that formats the per-fold failure records
+#'   collected by the \code{on_fold_error = "skip" / "collect"} modes of
+#'   \code{\link{rbioClass_svm_ncv_fs}} and
+#'   \code{\link{rbioClass_svm_ncv_fs_v3}} into a single human-readable
+#'   message, used for the partial-result \code{warning()} ("skip"), the
+#'   aggregated \code{stop()} ("collect") and the all-folds-failed
+#'   \code{stop()}.
+#'
+#' @param fold_errors A list of failure records, each a list with \code{fold}
+#'   (fold number), \code{stage} (\code{"fs"} or \code{"cvm"}) and
+#'   \code{condition} (the caught error condition or a \code{try-error}).
+#' @param total Integer, the total number of outer folds (\code{cross.k}).
+#' @param mode One of \code{"skip"} (partial result, warning), \code{"collect"}
+#'   (aggregated stop) or \code{"all_failed"} (every fold failed, stop).
+#'
+#' @return A single character string describing the fold failures.
+#'
+#' @keywords internal
+.fmt_fold_errors <- function(fold_errors, total, mode = c("skip", "collect", "all_failed")) {
+  mode <- match.arg(mode)
+  detail <- paste(vapply(fold_errors, function(e) {
+    paste0("fold ", e$fold, " (", e$stage, " stage): ", conditionMessage(e$condition))
+  }, character(1)), collapse = "; ")
+  n_fail <- length(fold_errors)
+  if (mode == "all_failed") {
+    paste0("All ", total, " outer folds failed (on_fold_error = \"skip\"): ", detail, ". ",
+           "No partial result can be computed; check the input data and the per-fold errors above.")
+  } else if (mode == "collect") {
+    paste0("on_fold_error = \"collect\": ", n_fail, " of ", total,
+           " outer fold(s) failed: ", detail, ".")
+  } else {
+    paste0(n_fail, " of ", total, " outer fold(s) failed and were excluded from the results: ",
+           detail, ". All metrics are computed over the remaining folds only.")
+  }
+}

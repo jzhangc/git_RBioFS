@@ -31,6 +31,7 @@ rbioClass_svm_ncv_fs_v3(
   parallelComputing = TRUE,
   n_cores = parallel::detectCores() - 1,
   clusterType = c("PSOCK", "FORK"),
+  on_fold_error = c("abort", "skip", "collect"),
   verbose = TRUE
 )
 }
@@ -99,6 +100,8 @@ occur on an imbalanced data set. Default is \code{TRUE}.}
 
 \item{clusterType}{Only set when \code{parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.}
 
+\item{on_fold_error}{How to handle outer-fold failures, i.e. errors in the per-fold rRF-FS / univariate-screen stage (\code{"fs"}) or the per-fold SVM stage (\code{"cvm"}) that escape the internal rRF-FS \code{tryCatch} fallback. Options: \code{"abort"} (default): stop at the failing fold with the original error (the pre-2026-12-07 behavior). \code{"skip"}: run all folds, record the failures in the returned object (\code{fold_errors}, \code{n_folds_completed}) and compute all metrics over the surviving folds only (the \code{sd}/\code{sem} summaries then reflect fewer folds); a \code{warning()} reports the failures and the run stops if every fold failed. \code{"collect"}: run all folds, then \code{stop()} with one aggregated message listing every fold error (batch diagnostics; no partial result). NOTE: on the parallel (\code{\%dopar\%}) path a failing fold cannot fail fast in \code{"skip"}/\code{"collect"} mode (the backend already dispatched the task), and failed folds may leave partial \code{svm_nested_iter_<i>} \code{.GlobalEnv} objects and csv/txt artifacts.}
+
 \item{verbose}{Whether to display messages. Default is \code{TRUE}. This will not affect error or warning messages.}
 }
 \value{
@@ -117,6 +120,10 @@ Additional items for \code{rbiosvm_nestedcv}:
 \code{sampleIdToFold}: a named integer vector mapping each sample ID to its assigned fold (only present when \code{sampleIds} is provided).
 
 \code{model.type}: the SVM model type, "classification" or "regression".
+\code{fold_errors}: list of outer-fold failure records (each: \code{fold}, \code{stage} (\code{"fs"} or \code{"cvm"}), \code{condition}); \code{NULL} when no fold failed. Only populated when \code{on_fold_error} is \code{"skip"} or \code{"collect"}.
+
+\code{n_folds_completed}: number of outer folds that completed successfully (equals \code{cross.k} unless folds failed).
+
 
 \code{tot.nested.accuracy.summary}: total (i.e. mean) nested cross-validation accuracy, if \code{model_type = "classification"}
 
@@ -199,6 +206,8 @@ The function also supports regression study, in which case, the performance metr
 
 For classification modelling, the CV segmentation is stratified at the group level (when group-aware), whereas for regression
 the group-level covariate distribution is balanced via variance minimisation or random assignment.
+
+\code{on_fold_error} controls what happens when an outer fold fails with an error that escapes the internal rRF-FS \code{tryCatch} fallback (e.g. the univariate-screen stop, limma errors, or the test-fold subsetting). With \code{"skip"}, metrics, the fs count and the best-model selection are computed over the SURVIVING folds only: \code{nested.cv.models} contains only completed folds (named by their original \code{cv_fold_<i>} index), the \code{sd}/\code{sem} summaries use the surviving-fold count as denominator, and \code{fs.count.cutoff} is clamped to the number of completed folds (with a warning). \code{best.nested.index} therefore refers to positions within the surviving-fold list, not the original fold numbers.
 }
 \examples{
 \dontrun{

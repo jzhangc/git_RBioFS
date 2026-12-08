@@ -78,7 +78,7 @@ R CMD INSTALL RBioFS_<version>.tar.gz
 
 Update log
 
-    0.8.3 and beyond (Feature roadmap)
+    0.8.4 and beyond (Feature roadmap)
     (ICEBOX)
       - New PLSR function(s)
         - rbioReg_plsr() function added for PLS regression analysis
@@ -163,6 +163,7 @@ Update log
          - A bug fixed for the in-fold univariate feature selection of rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where, when exactly one feature passed the FDR screen, the selection (P.Value < pcutoff) excluded that feature itself (pcutoff equals its own raw P) and the fold stopped with "No statistically significant features found" even though a significant feature existed: the selection now uses P.Value <= pcutoff
          - rbioFS_rf_initialFS() and rbioFS_rf_SFS() now return early with all features kept when the input has fewer than 3 features, instead of letting randomForest hit a C-level error at p = 2 (mtry = 1) that the CV wrappers had to catch and recover from
          - A bug fixed for the outer feature selection loop of rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() where a failing fold k only surfaced after the remaining folds had already run (deferred error propagation): the loop is now sequential and aborts at the failing fold
+         - New on_fold_error argument for rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() (options "abort" (default, the previous fail-fast behavior), "skip" and "collect") controlling how outer-fold failures that escape the internal rRF-FS fallback are handled: "skip" runs all folds, records the failures in the new "fold_errors"/"n_folds_completed" items of the "rbiosvm_nestedcv" object, and computes all metrics over the surviving folds only (sd/sem denominators, fs.count.cutoff clamping and a final warning reflect the dropped folds; the print method reports them); "collect" runs all folds and then stops with one aggregated error message listing every fold failure; any run where every fold failed stops with an aggregated message. On the parallel (%dopar%) path a failing fold cannot fail fast in "skip"/"collect" mode
 
       - Update to PCA function(s)
         - rbioFS_PCA() now exports a "rbiofs_pca" class object
@@ -183,6 +184,7 @@ Update log
         - testthat (>= 3.0.0) added to Suggests: (test-only dependency)
          - Regression test added for the in-fold univariate pcutoff edge and the fewer-than-3-features RF guard (test-rbioClass_svm_ncv_fs_uni_pcutoff.R)
          - Regression test added for the group-aware nested CV with a continuous y (test-rbioClass_svm_ncv_fs_v3_reg_group.R: within-group-variance regression + sampleIds completes with group-consistent folds and finite per-fold RMSE; the classification label-conflict stop still fires)
+         - Regression test added for the on_fold_error contract of rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() (test-rbioClass_svm_ncv_fs_fold_error.R: abort/default, skip partial result with recorded fold errors and surviving-fold-only metrics, collect aggregated stop, all-folds-fail stop, skip-mode happy path, parallel skip path, regression metric aggregation)
         - man/ and NAMESPACE regenerated with roxygen2 after the roxygen comment fixes above (documentation-only changes)
 
 

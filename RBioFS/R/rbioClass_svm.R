@@ -378,6 +378,7 @@ print.rbiosvm <- function(x, ...){
 #' @param parallelComputing Whether to use parallel computing or not. Default is \code{TRUE}.
 #' @param n_cores Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.
 #' @param clusterType Only set when \code{parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.
+#' @param on_fold_error How to handle outer-fold failures, i.e. errors in the per-fold rRF-FS / univariate-screen stage (\code{"fs"}) or the per-fold SVM stage (\code{"cvm"}) that escape the internal rRF-FS \code{tryCatch} fallback. Options: \code{"abort"} (default): stop at the failing fold with the original error (the pre-2026-12-07 behavior). \code{"skip"}: run all folds, record the failures in the returned object (\code{fold_errors}, \code{n_folds_completed}) and compute all metrics over the surviving folds only (the \code{sd}/\code{sem} summaries then reflect fewer folds); a \code{warning()} reports the failures and the run stops if every fold failed. \code{"collect"}: run all folds, then \code{stop()} with one aggregated message listing every fold error (batch diagnostics; no partial result). NOTE: on the parallel (\code{\%dopar\%}) path a failing fold cannot fail fast in \code{"skip"}/\code{"collect"} mode (the backend already dispatched the task), and failed folds may leave partial \code{svm_nested_iter_<i>} \code{.GlobalEnv} objects and csv/txt artifacts.
 #' @param verbose Whether to display messages. Default is \code{TRUE}. This will not affect error or warning messages.
 #' @return Returns a nested CV SVM model object: \code{rbiosvm_nestedcv}.
 #'
@@ -392,6 +393,10 @@ print.rbiosvm <- function(x, ...){
 #' \code{sampleIds}: the input sample IDs vector, or \code{NULL} if not provided.
 #'
 #' \code{model.type}: the SVM model type, "classification" or "regression".
+#' \code{fold_errors}: list of outer-fold failure records (each: \code{fold}, \code{stage} (\code{"fs"} or \code{"cvm"}), \code{condition}); \code{NULL} when no fold failed. Only populated when \code{on_fold_error} is \code{"skip"} or \code{"collect"}.
+#'
+#' \code{n_folds_completed}: number of outer folds that completed successfully (equals \code{cross.k} unless folds failed).
+#'
 #'
 #' \code{tot.nested.accuracy.summary}: total (i.e. mean) nested cross-validation accuracy, if \code{model_type = "classification"}
 #'
@@ -464,6 +469,8 @@ print.rbiosvm <- function(x, ...){
 #'
 #' For classification modelling, the 10-fold CV segmentation is stratified, whereas the "normal" random resampling is used for regression modelling.
 #'
+#' \code{on_fold_error} controls what happens when an outer fold fails with an error that escapes the internal rRF-FS \code{tryCatch} fallback (e.g. the univariate-screen stop, limma errors, or the test-fold subsetting). With \code{"skip"}, metrics, the fs count and the best-model selection are computed over the SURVIVING folds only: \code{nested.cv.models} contains only completed folds (named by their original \code{cv_fold_<i>} index), the \code{sd}/\code{sem} summaries use the surviving-fold count as denominator, and \code{fs.count.cutoff} is clamped to the number of completed folds (with a warning). \code{best.nested.index} therefore refers to positions within the surviving-fold list, not the original fold numbers.
+#'
 #' @import foreach
 #' @import doParallel
 #' @importFrom parallel detectCores makeCluster stopCluster
@@ -495,6 +502,7 @@ rbioClass_svm_ncv_fs <- function(x, y,
                                   fs.count.cutoff = cross.k,
                                   parallelComputing = TRUE, n_cores = parallel::detectCores() - 1, clusterType = c("PSOCK", "FORK"),
                                   stratify = TRUE, sampleIds = NULL,
+                                  on_fold_error = c("abort", "skip", "collect"),
                                   verbose = TRUE){
   ## initiate the run time
   start_time <- Sys.time()
@@ -533,6 +541,7 @@ rbioClass_svm_ncv_fs <- function(x, y,
   if (parallelComputing){
     clusterType <- match.arg(clusterType, c("PSOCK", "FORK"))
   }
+  on_fold_error <- match.arg(on_fold_error)
 
   ## Validate sampleIds (group ids only drive the INNER tuning CV here;
   ## the OUTER CV folds are row-level, so groups can still be split
@@ -782,32 +791,105 @@ rbioClass_svm_ncv_fs <- function(x, y,
     cat("Nested CV rRF-FS: \n")
   }
   nested_cvfs.list <- vector(mode = "list", length = cross.k)
-  for (i in 1:cross.k) nested_cvfs.list[[i]] <- nested_cvfs_func(i)
+  fold_errors <- list()          # per-fold failure records (skip/collect modes only)
+  ok_idx <- seq_len(cross.k)     # folds that completed the FS stage
+  for (i in 1:cross.k) {
+    if (on_fold_error == "abort") {
+      nested_cvfs.list[[i]] <- nested_cvfs_func(i)
+    } else {
+      # skip/collect: record the failure and continue with the remaining folds
+      fs_res <- tryCatch(list(value = nested_cvfs_func(i)),
+                         error = function(e) list(error = e))
+      if (!is.null(fs_res$error)) {
+        fold_errors[[length(fold_errors) + 1L]] <- list(fold = i, stage = "fs", condition = fs_res$error)
+        ok_idx <- setdiff(ok_idx, i)
+        if (verbose)
+          cat(paste0("Fold ", i, " FAILED in the rRF-FS stage: ", conditionMessage(fs_res$error),
+                     if (on_fold_error == "collect") " (collect: will stop after all folds)" else " (skip: fold excluded)",
+                     "\n"))
+      } else {
+        nested_cvfs.list[[i]] <- fs_res$value
+      }
+    }
+  }
   names(nested_cvfs.list) <- paste0("cv_fold_", c(1:cross.k))
 
   if (verbose) cat(paste0("SVM for nested CV rRF-FS assessment (", cross.k, " iterations)..."))
-  if (parallelComputing) {
-    n_cores <- n_cores
-    cl <- makeCluster(n_cores, type = clusterType)
-    registerDoParallel(cl)
-    on.exit(stopCluster(cl)) # close connect when exiting the function
+  if (on_fold_error == "abort") {
+    if (parallelComputing) {
+      n_cores <- n_cores
+      cl <- makeCluster(n_cores, type = clusterType)
+      registerDoParallel(cl)
+      on.exit(stopCluster(cl)) # close connect when exiting the function
 
-    nested_cvm.list <- vector(mode = "list", length = cross.k)
-    nested_cvm.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %dopar% nested_cvm_func(i, ...)
-    names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
+      nested_cvm.list <- vector(mode = "list", length = cross.k)
+      nested_cvm.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %dopar% nested_cvm_func(i, ...)
+      names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
+    } else {
+      nested_cvm.list <- vector(mode = "list", length = cross.k)
+      nested_cvm.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %do% nested_cvm_func(i, ...)
+      names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
+    }
   } else {
+    # skip/collect: model every fold that survived the FS stage and record
+    # CV-M failures instead of aborting. NOTE: on the %dopar% path a failing
+    # fold cannot fail fast (the backend already dispatched the task); its
+    # try-error entry is converted to a fold_errors record after collection.
     nested_cvm.list <- vector(mode = "list", length = cross.k)
-    nested_cvm.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %do% nested_cvm_func(i, ...)
-    names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
+    if (length(ok_idx) > 0) {
+      if (parallelComputing) {
+        n_cores <- n_cores
+        cl <- makeCluster(n_cores, type = clusterType)
+        registerDoParallel(cl)
+        on.exit(stopCluster(cl))
+        cvm_res <- foreach(i = ok_idx, .packages = c("foreach", "RBioFS"), .errorhandling = "pass") %dopar% nested_cvm_func(i, ...)
+        names(cvm_res) <- paste0("cv_fold_", ok_idx)
+        err_idx <- vapply(cvm_res, inherits, logical(1), what = "try-error")
+        for (j in which(err_idx)) {
+          fold_errors[[length(fold_errors) + 1L]] <- list(fold = ok_idx[j], stage = "cvm", condition = cvm_res[[j]])
+          if (verbose) cat(paste0("Fold ", ok_idx[j], " FAILED in the SVM stage; fold excluded (skip/collect)\n"))
+        }
+        nested_cvm.list[ok_idx[!err_idx]] <- cvm_res[!err_idx]
+        ok_idx <- ok_idx[!err_idx]
+      } else {
+        for (i in ok_idx) {
+          cvm_res <- tryCatch(list(value = nested_cvm_func(i, ...)),
+                              error = function(e) list(error = e))
+          if (!is.null(cvm_res$error)) {
+            fold_errors[[length(fold_errors) + 1L]] <- list(fold = i, stage = "cvm", condition = cvm_res$error)
+            if (verbose) cat(paste0("Fold ", i, " FAILED in the SVM stage: ", conditionMessage(cvm_res$error), "; fold excluded (skip/collect)\n"))
+          } else {
+            nested_cvm.list[[i]] <- cvm_res$value
+          }
+        }
+      }
+    }
   }
+  names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
   if (verbose) cat("Done!\n")
 
+  # ---- fold-failure contract (skip/collect modes) ----
+  if (on_fold_error == "collect" && length(fold_errors) > 0) {
+    stop(.fmt_fold_errors(fold_errors, total = cross.k, mode = "collect"), call. = FALSE)
+  }
+  if (length(ok_idx) == 0) {
+    # every fold failed: a partial result would be meaningless (specification/data error)
+    stop(.fmt_fold_errors(fold_errors, total = cross.k, mode = "all_failed"), call. = FALSE)
+  }
+  if (on_fold_error == "skip" && length(fold_errors) > 0) {
+    warning(.fmt_fold_errors(fold_errors, total = cross.k, mode = "skip"), call. = FALSE)
+  }
+  if (on_fold_error != "abort" && fs.count.cutoff > length(ok_idx)) {
+    warning("fs.count.cutoff (", fs.count.cutoff, ") exceeds the number of completed folds (",
+            length(ok_idx), "); clamped to ", length(ok_idx), ".", call. = FALSE)
+    fs.count.cutoff <- length(ok_idx)
+  }
+
   # below: cv.model.idx: best models index
-  nested.cv.list <- nested_cvm.list  # set up nested.cv.list instead of using new nested_cvm.list for compatibility
+  # surviving folds only (all folds when on_fold_error = "abort")
+  nested.cv.list <- nested_cvm.list[ok_idx]  # set up nested.cv.list instead of using new nested_cvm.list for compatibility
   if (model_type == "classification"){
-    nested.accu <- foreach(i = 1:cross.k, .combine = "c") %do% {
-      nested.cv.list[[i]]$nested.cv.accuracy
-    }
+    nested.accu <- vapply(nested.cv.list, function(m) m$nested.cv.accuracy, numeric(1))
     nested.rmse <- NULL
     nested.rsq <- NULL
     cv.median <- median(nested.accu)
@@ -817,12 +899,8 @@ rbioClass_svm_ncv_fs <- function(x, y,
     best.nested.rsq <- NULL
   } else {
     nested.accu <- NULL
-    nested.rmse<- foreach(i = 1:cross.k, .combine = "c") %do% {
-      nested.cv.list[[i]]$nested.cv.rmse
-    }
-    nested.rsq <- foreach(i = 1:cross.k, .combine = "c") %do% {
-      nested.cv.list[[i]]$nested.cv.rsq
-    }
+    nested.rmse <- vapply(nested.cv.list, function(m) m$nested.cv.rmse, numeric(1))
+    nested.rsq <- vapply(nested.cv.list, function(m) m$nested.cv.rsq, numeric(1))
     cv.median <- median(nested.rmse)
     cv.model.idx <- which(nested.rmse <= cv.median)  # the lower the better
 
@@ -835,7 +913,7 @@ rbioClass_svm_ncv_fs <- function(x, y,
     final.cv.list <- nested.cv.list[cv.model.idx]
   } else {
     final.cv.list <- nested.cv.list
-    cv.model.idx <- seq(cross.k)
+    cv.model.idx <- seq_along(nested.cv.list)
   }
 
   nested.fs <- foreach(i = 1:length(nested.cv.list), .combine = "c") %do% {
@@ -860,7 +938,7 @@ rbioClass_svm_ncv_fs <- function(x, y,
 
   ## output
   if (model_type == "classification"){
-    tot.nested.acc.summary <- c(mean(nested.accu), sd(nested.accu), sd(nested.accu)/sqrt(cross.k))
+    tot.nested.acc.summary <- c(mean(nested.accu), sd(nested.accu), sd(nested.accu)/sqrt(length(nested.cv.list)))
     names(tot.nested.acc.summary) <- c("tot.nested.accuracy", "sd", "sem")
     best.nested.acc.summary <- c(mean(best.nested.accu), sd(best.nested.accu), sd(best.nested.accu)/sqrt(length(cv.model.idx)))
     names(best.nested.acc.summary) <- c("best.nested.acc.summary", "sd", "sem")
@@ -872,12 +950,12 @@ rbioClass_svm_ncv_fs <- function(x, y,
     tot.nested.acc.summary <- NULL
     best.nested.acc.summary <- NULL
 
-    tot.nested.rmse.summary <- c(mean(nested.rmse), sd(nested.rmse), sd(nested.rmse)/sqrt(cross.k))
+    tot.nested.rmse.summary <- c(mean(nested.rmse), sd(nested.rmse), sd(nested.rmse)/sqrt(length(nested.cv.list)))
     names(tot.nested.rmse.summary) <- c("tot.nested.RMSE", "sd", "sem")
     best.nested.rmse.summary <- c(mean(best.nested.rmse), sd(best.nested.rmse), sd(best.nested.rmse)/sqrt(length(cv.model.idx)))
     names(best.nested.rmse.summary) <- c("best.nested.RMSE.summary", "sd", "sem")
 
-    tot.nested.rsq.summary <- c(mean(nested.rsq), sd(nested.rsq), sd(nested.rsq)/sqrt(cross.k))
+    tot.nested.rsq.summary <- c(mean(nested.rsq), sd(nested.rsq), sd(nested.rsq)/sqrt(length(nested.cv.list)))
     names(tot.nested.rsq.summary) <- c("tot.nested.rsq", "sd", "sem")
     best.nested.rsq.summary <- c(mean(best.nested.rsq), sd(best.nested.rsq), sd(best.nested.rsq)/sqrt(length(cv.model.idx)))
     names(best.nested.rsq.summary) <- c("best.nested.rsq.summary", "sd", "sem")
@@ -913,6 +991,8 @@ rbioClass_svm_ncv_fs <- function(x, y,
               randomized.sample.index = random_sample_idx,
               sampleIds = sampleIds_stored,
               sampleIdToFold = NULL,
+              fold_errors = if (length(fold_errors) > 0) fold_errors else NULL,
+              n_folds_completed = length(nested.cv.list),
               model.type = model_type,
               tot.nested.accuracy.summary = tot.nested.acc.summary,
               tot.nested.RMSE.summary = tot.nested.rmse.summary,
@@ -1553,6 +1633,7 @@ rbioClass_svm_ncv_fs_v2 <- function(x, y,
 #' @param parallelComputing Whether to use parallel computing or not. Default is \code{TRUE}.
 #' @param n_cores Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.
 #' @param clusterType Only set when \code{parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.
+#' @param on_fold_error How to handle outer-fold failures, i.e. errors in the per-fold rRF-FS / univariate-screen stage (\code{"fs"}) or the per-fold SVM stage (\code{"cvm"}) that escape the internal rRF-FS \code{tryCatch} fallback. Options: \code{"abort"} (default): stop at the failing fold with the original error (the pre-2026-12-07 behavior). \code{"skip"}: run all folds, record the failures in the returned object (\code{fold_errors}, \code{n_folds_completed}) and compute all metrics over the surviving folds only (the \code{sd}/\code{sem} summaries then reflect fewer folds); a \code{warning()} reports the failures and the run stops if every fold failed. \code{"collect"}: run all folds, then \code{stop()} with one aggregated message listing every fold error (batch diagnostics; no partial result). NOTE: on the parallel (\code{\%dopar\%}) path a failing fold cannot fail fast in \code{"skip"}/\code{"collect"} mode (the backend already dispatched the task), and failed folds may leave partial \code{svm_nested_iter_<i>} \code{.GlobalEnv} objects and csv/txt artifacts.
 #' @param verbose Whether to display messages. Default is \code{TRUE}. This will not affect error or warning messages.
 #' @return Returns a nested CV SVM model object: \code{rbiosvm_nestedcv}.
 #'
@@ -1569,6 +1650,10 @@ rbioClass_svm_ncv_fs_v2 <- function(x, y,
 #' \code{sampleIdToFold}: a named integer vector mapping each sample ID to its assigned fold (only present when \code{sampleIds} is provided).
 #'
 #' \code{model.type}: the SVM model type, "classification" or "regression".
+#' \code{fold_errors}: list of outer-fold failure records (each: \code{fold}, \code{stage} (\code{"fs"} or \code{"cvm"}), \code{condition}); \code{NULL} when no fold failed. Only populated when \code{on_fold_error} is \code{"skip"} or \code{"collect"}.
+#'
+#' \code{n_folds_completed}: number of outer folds that completed successfully (equals \code{cross.k} unless folds failed).
+#'
 #'
 #' \code{tot.nested.accuracy.summary}: total (i.e. mean) nested cross-validation accuracy, if \code{model_type = "classification"}
 #'
@@ -1648,6 +1733,8 @@ rbioClass_svm_ncv_fs_v2 <- function(x, y,
 #' For classification modelling, the CV segmentation is stratified at the group level (when group-aware), whereas for regression
 #' the group-level covariate distribution is balanced via variance minimisation or random assignment.
 #'
+#' \code{on_fold_error} controls what happens when an outer fold fails with an error that escapes the internal rRF-FS \code{tryCatch} fallback (e.g. the univariate-screen stop, limma errors, or the test-fold subsetting). With \code{"skip"}, metrics, the fs count and the best-model selection are computed over the SURVIVING folds only: \code{nested.cv.models} contains only completed folds (named by their original \code{cv_fold_<i>} index), the \code{sd}/\code{sem} summaries use the surviving-fold count as denominator, and \code{fs.count.cutoff} is clamped to the number of completed folds (with a warning). \code{best.nested.index} therefore refers to positions within the surviving-fold list, not the original fold numbers.
+#'
 #'
 #' @import foreach
 #' @import doParallel
@@ -1685,6 +1772,7 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
                                      fs.method = "rf", rf.ifs.ntree = 1001, rf.sfs.ntree = 1001,
                                      fs.count.cutoff = cross.k,
                                      parallelComputing = TRUE, n_cores = parallel::detectCores() - 1, clusterType = c("PSOCK", "FORK"),
+                                     on_fold_error = c("abort", "skip", "collect"),
                                      verbose = TRUE){
   ## initiate the run time
   start_time <- Sys.time()
@@ -1718,6 +1806,7 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
   if (parallelComputing){
     clusterType <- match.arg(clusterType, c("PSOCK", "FORK"))
   }
+  on_fold_error <- match.arg(on_fold_error)
 
   ## Validate and store sampleIds
   has_group_ids <- !is.null(sampleIds)
@@ -1989,32 +2078,105 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
     cat("Nested CV rRF-FS: \n")
   }
   nested_cvfs.list <- vector(mode = "list", length = cross.k)
-  for (i in 1:cross.k) nested_cvfs.list[[i]] <- nested_cvfs_func(i)
+  fold_errors <- list()          # per-fold failure records (skip/collect modes only)
+  ok_idx <- seq_len(cross.k)     # folds that completed the FS stage
+  for (i in 1:cross.k) {
+    if (on_fold_error == "abort") {
+      nested_cvfs.list[[i]] <- nested_cvfs_func(i)
+    } else {
+      # skip/collect: record the failure and continue with the remaining folds
+      fs_res <- tryCatch(list(value = nested_cvfs_func(i)),
+                         error = function(e) list(error = e))
+      if (!is.null(fs_res$error)) {
+        fold_errors[[length(fold_errors) + 1L]] <- list(fold = i, stage = "fs", condition = fs_res$error)
+        ok_idx <- setdiff(ok_idx, i)
+        if (verbose)
+          cat(paste0("Fold ", i, " FAILED in the rRF-FS stage: ", conditionMessage(fs_res$error),
+                     if (on_fold_error == "collect") " (collect: will stop after all folds)" else " (skip: fold excluded)",
+                     "\n"))
+      } else {
+        nested_cvfs.list[[i]] <- fs_res$value
+      }
+    }
+  }
   names(nested_cvfs.list) <- paste0("cv_fold_", c(1:cross.k))
 
   if (verbose) cat(paste0("SVM for nested CV rRF-FS assessment (", cross.k, " iterations)..."))
-  if (parallelComputing) {
-    n_cores <- n_cores
-    cl <- makeCluster(n_cores, type = clusterType)
-    registerDoParallel(cl)
-    on.exit(stopCluster(cl)) # close connect when exiting the function
+  if (on_fold_error == "abort") {
+    if (parallelComputing) {
+      n_cores <- n_cores
+      cl <- makeCluster(n_cores, type = clusterType)
+      registerDoParallel(cl)
+      on.exit(stopCluster(cl)) # close connect when exiting the function
 
-    nested_cvm.list <- vector(mode = "list", length = cross.k)
-    nested_cvm.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %dopar% nested_cvm_func(i, ...)
-    names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
+      nested_cvm.list <- vector(mode = "list", length = cross.k)
+      nested_cvm.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %dopar% nested_cvm_func(i, ...)
+      names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
+    } else {
+      nested_cvm.list <- vector(mode = "list", length = cross.k)
+      nested_cvm.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %do% nested_cvm_func(i, ...)
+      names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
+    }
   } else {
+    # skip/collect: model every fold that survived the FS stage and record
+    # CV-M failures instead of aborting. NOTE: on the %dopar% path a failing
+    # fold cannot fail fast (the backend already dispatched the task); its
+    # try-error entry is converted to a fold_errors record after collection.
     nested_cvm.list <- vector(mode = "list", length = cross.k)
-    nested_cvm.list[] <- foreach(i = 1:cross.k, .packages = c("foreach", "RBioFS"), .errorhandling = "stop") %do% nested_cvm_func(i, ...)
-    names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
+    if (length(ok_idx) > 0) {
+      if (parallelComputing) {
+        n_cores <- n_cores
+        cl <- makeCluster(n_cores, type = clusterType)
+        registerDoParallel(cl)
+        on.exit(stopCluster(cl))
+        cvm_res <- foreach(i = ok_idx, .packages = c("foreach", "RBioFS"), .errorhandling = "pass") %dopar% nested_cvm_func(i, ...)
+        names(cvm_res) <- paste0("cv_fold_", ok_idx)
+        err_idx <- vapply(cvm_res, inherits, logical(1), what = "try-error")
+        for (j in which(err_idx)) {
+          fold_errors[[length(fold_errors) + 1L]] <- list(fold = ok_idx[j], stage = "cvm", condition = cvm_res[[j]])
+          if (verbose) cat(paste0("Fold ", ok_idx[j], " FAILED in the SVM stage; fold excluded (skip/collect)\n"))
+        }
+        nested_cvm.list[ok_idx[!err_idx]] <- cvm_res[!err_idx]
+        ok_idx <- ok_idx[!err_idx]
+      } else {
+        for (i in ok_idx) {
+          cvm_res <- tryCatch(list(value = nested_cvm_func(i, ...)),
+                              error = function(e) list(error = e))
+          if (!is.null(cvm_res$error)) {
+            fold_errors[[length(fold_errors) + 1L]] <- list(fold = i, stage = "cvm", condition = cvm_res$error)
+            if (verbose) cat(paste0("Fold ", i, " FAILED in the SVM stage: ", conditionMessage(cvm_res$error), "; fold excluded (skip/collect)\n"))
+          } else {
+            nested_cvm.list[[i]] <- cvm_res$value
+          }
+        }
+      }
+    }
   }
+  names(nested_cvm.list) <- paste0("cv_fold_", c(1:cross.k))
   if (verbose) cat("Done!\n")
 
+  # ---- fold-failure contract (skip/collect modes) ----
+  if (on_fold_error == "collect" && length(fold_errors) > 0) {
+    stop(.fmt_fold_errors(fold_errors, total = cross.k, mode = "collect"), call. = FALSE)
+  }
+  if (length(ok_idx) == 0) {
+    # every fold failed: a partial result would be meaningless (specification/data error)
+    stop(.fmt_fold_errors(fold_errors, total = cross.k, mode = "all_failed"), call. = FALSE)
+  }
+  if (on_fold_error == "skip" && length(fold_errors) > 0) {
+    warning(.fmt_fold_errors(fold_errors, total = cross.k, mode = "skip"), call. = FALSE)
+  }
+  if (on_fold_error != "abort" && fs.count.cutoff > length(ok_idx)) {
+    warning("fs.count.cutoff (", fs.count.cutoff, ") exceeds the number of completed folds (",
+            length(ok_idx), "); clamped to ", length(ok_idx), ".", call. = FALSE)
+    fs.count.cutoff <- length(ok_idx)
+  }
+
   # below: cv.model.idx: best models index
-  nested.cv.list <- nested_cvm.list    # set up nested.cv.list instead of using new nested_cvm.list for compatibility
+  # surviving folds only (all folds when on_fold_error = "abort")
+  nested.cv.list <- nested_cvm.list[ok_idx]    # set up nested.cv.list instead of using new nested_cvm.list for compatibility
   if (model_type == "classification"){
-    nested.accu <- foreach(i = 1:cross.k, .combine = "c") %do% {
-      nested.cv.list[[i]]$nested.cv.accuracy
-    }
+    nested.accu <- vapply(nested.cv.list, function(m) m$nested.cv.accuracy, numeric(1))
     nested.rmse <- NULL
     nested.rsq <- NULL
     cv.median <- median(nested.accu)
@@ -2024,12 +2186,8 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
     best.nested.rsq <- NULL
   } else {
     nested.accu <- NULL
-    nested.rmse<- foreach(i = 1:cross.k, .combine = "c") %do% {
-      nested.cv.list[[i]]$nested.cv.rmse
-    }
-    nested.rsq <- foreach(i = 1:cross.k, .combine = "c") %do% {
-      nested.cv.list[[i]]$nested.cv.rsq
-    }
+    nested.rmse <- vapply(nested.cv.list, function(m) m$nested.cv.rmse, numeric(1))
+    nested.rsq <- vapply(nested.cv.list, function(m) m$nested.cv.rsq, numeric(1))
     cv.median <- median(nested.rmse)
     cv.model.idx <- which(nested.rmse <= cv.median)  # the lower the better
 
@@ -2042,7 +2200,7 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
     final.cv.list <- nested.cv.list[cv.model.idx]
   } else {
     final.cv.list <- nested.cv.list
-    cv.model.idx <- seq(cross.k)
+    cv.model.idx <- seq_along(nested.cv.list)
   }
 
   nested.fs <- foreach(i = 1:length(nested.cv.list), .combine = "c") %do% {
@@ -2067,7 +2225,7 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
 
   ## output
   if (model_type == "classification"){
-    tot.nested.acc.summary <- c(mean(nested.accu), sd(nested.accu), sd(nested.accu)/sqrt(cross.k))
+    tot.nested.acc.summary <- c(mean(nested.accu), sd(nested.accu), sd(nested.accu)/sqrt(length(nested.cv.list)))
     names(tot.nested.acc.summary) <- c("tot.nested.accuracy", "sd", "sem")
     best.nested.acc.summary <- c(mean(best.nested.accu), sd(best.nested.accu), sd(best.nested.accu)/sqrt(length(cv.model.idx)))
     names(best.nested.acc.summary) <- c("best.nested.acc.summary", "sd", "sem")
@@ -2079,12 +2237,12 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
     tot.nested.acc.summary <- NULL
     best.nested.acc.summary <- NULL
 
-    tot.nested.rmse.summary <- c(mean(nested.rmse), sd(nested.rmse), sd(nested.rmse)/sqrt(cross.k))
+    tot.nested.rmse.summary <- c(mean(nested.rmse), sd(nested.rmse), sd(nested.rmse)/sqrt(length(nested.cv.list)))
     names(tot.nested.rmse.summary) <- c("tot.nested.RMSE", "sd", "sem")
     best.nested.rmse.summary <- c(mean(best.nested.rmse), sd(best.nested.rmse), sd(best.nested.rmse)/sqrt(length(cv.model.idx)))
     names(best.nested.rmse.summary) <- c("best.nested.RMSE.summary", "sd", "sem")
 
-    tot.nested.rsq.summary <- c(mean(nested.rsq), sd(nested.rsq), sd(nested.rsq)/sqrt(cross.k))
+    tot.nested.rsq.summary <- c(mean(nested.rsq), sd(nested.rsq), sd(nested.rsq)/sqrt(length(nested.cv.list)))
     names(tot.nested.rsq.summary) <- c("tot.nested.rsq", "sd", "sem")
     best.nested.rsq.summary <- c(mean(best.nested.rsq), sd(best.nested.rsq), sd(best.nested.rsq)/sqrt(length(cv.model.idx)))
     names(best.nested.rsq.summary) <- c("best.nested.rsq.summary", "sd", "sem")
@@ -2119,6 +2277,8 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
               randomized.sample.index = random_sample_idx,
               sampleIds = if (has_group_ids) sampleIds else NULL,
               sampleIdToFold = sample_id_to_fold,
+              fold_errors = if (length(fold_errors) > 0) fold_errors else NULL,
+              n_folds_completed = length(nested.cv.list),
               model.type = model_type,
               tot.nested.accuracy.summary = tot.nested.acc.summary,
               tot.nested.RMSE.summary = tot.nested.rmse.summary,
@@ -2157,6 +2317,16 @@ print.rbiosvm_nestedcv <- function(x, ...){
   cat("Univariate reduction: ")
   cat(x$univariate.fs)
   cat("\n")
+  # fold-failure report (only present when on_fold_error = "skip"/"collect"
+  # recorded failures; absent in older objects)
+  if (!is.null(x$fold_errors)) {
+    failed_folds <- vapply(x$fold_errors, function(e) e$fold, integer(1))
+    failed_stages <- unique(vapply(x$fold_errors, function(e) e$stage, character(1)))
+    cat(paste0("NOTE: ", x$n_folds_completed, " of ",
+               x$n_folds_completed + length(x$fold_errors),
+               " outer folds completed; folds ", paste(failed_folds, collapse = ", "),
+               " failed (", paste(failed_stages, collapse = "/"), " stage).\n"))
+  }
   if (x$model.type == "classification") {
     cat("Total nested cross-validation accuracy:\n")
     print(x$tot.nested.accuracy.summary)
