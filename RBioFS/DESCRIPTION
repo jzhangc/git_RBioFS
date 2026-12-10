@@ -25,6 +25,7 @@ Imports:
 Suggests:
     testthat (>= 3.0.0)
 Remotes:
-    jzhangc/git_R_STATS_KBS/package/rbioplot,
-    jzhangc/e1071mc
+    RBioplot=jzhangc/git_R_STATS_KBS/package/rbioplot,
+    jzhangc/e1071mc,
+    mltools=github::ben519/mltools
 Config/roxygen2/version: 8.1.1
