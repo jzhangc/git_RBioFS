@@ -109,8 +109,8 @@ Update log
         - rbioClass_plsda(), rbioReg_plsr() migrated to the zscore_minmax() transform: new zscore (default TRUE) and minmax (default FALSE) arguments replace the deprecated scale argument (kept as a backward-compatible alias); the stored model$centerX is now a zscore_minmax result (with a legacy scale field), and the new-data re-application in rbioClass_plsda_predict()/rbioClass_plsda_roc_auc() honors the min-max bounds via .apply_zscore_minmax(). minmax = TRUE requires validation = "none" (pls::mvrCv can only fit per-segment center + z-score, so min-max validation CV is unsupported and now raises an informative error). A latent bug in rbioClass_plsda_predict() was fixed: its input check referenced an undefined variable x, erroring on every call
 
       - Update to rRF-FS and CV-rRF-FS-SVM function(s)
-        - A bug fixed for the sampleIds validation of rbioClass_svm_ncv_fs_v3() where the class label conflict check ran unconditionally: for a continuous (regression) y, repeated rows of one subject legitimately differ (within-subject variation), so every group-aware regression run aborted with "Samples with the same sample ID have different class labels" before the regression fold-assignment branch (.assign_group_folds_simple(), folds balanced by group-mean y) could run. The check now runs for model_type == "classification" only, mirroring the gated checks in rbioClass_svm() and the ncv_fs/v2 wrappers
         - New on_fold_error argument for rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() (options "abort" (default, the previous fail-fast behavior), "skip" and "collect") controlling how outer-fold failures that escape the internal rRF-FS fallback are handled: "skip" runs all folds, records the failures in the new "fold_errors"/"n_folds_completed" items of the "rbiosvm_nestedcv" object, and computes all metrics over the surviving folds only (sd/sem denominators, fs.count.cutoff clamping and a final warning reflect the dropped folds; the print method reports them); "collect" runs all folds and then stops with one aggregated error message listing every fold failure; any run where every fold failed stops with an aggregated message. On the parallel (%dopar%) path a failing fold cannot fail fast in "skip"/"collect" mode
+        - A bug fixed for the sampleIds validation of rbioClass_svm_ncv_fs_v3() where the class label conflict check ran unconditionally: for a continuous (regression) y, repeated rows of one subject legitimately differ (within-subject variation), so every group-aware regression run aborted with "Samples with the same sample ID have different class labels" before the regression fold-assignment branch (.assign_group_folds_simple(), folds balanced by group-mean y) could run. The check now runs for model_type == "classification" only, mirroring the gated checks in rbioClass_svm() and the ncv_fs/v2 wrappers
         - A bug fixed for rbioClass_svm_ncv_fs_v3() where the test fold was re-transformed with the full training-fold transform parameters instead of the parameters restricted to the selected features: whenever the feature selection kept fewer columns than the transform was fitted on, the per-column statistics were recycled positionally and the test fold received the wrong features' mean/SD (and min/max) while the model was trained on correctly-transformed data. The re-application now uses .subset_zscore_minmax(), matching rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v2(); per-fold test metrics and downstream AUC/regression metrics computed from v3 objects change accordingly
 
       - Other updates
@@ -143,15 +143,15 @@ Update log
         - rbioClass_svm_predict() updates:
           - The "center.scale.newdata" argument default now set to FALSE
           - When "center.scale.newdata = TRUE"" and no object$center.scaledX is found in the input rbiosvm object, instead of error, the function now throws a warning and sets "center.scale.newdata = FALSE" to proceed
-        - A bug fixed for rbio_shap_svm_label_prob() where the function crashes when the input SVM model was not trained with center.scale = FALSE
-        - A bug fixed for rbioClass_svm() where class weights were silently not applied to the model (wrong argument name "class.weight", corrected to "class.weights")
-        - A bug fixed for rbioClass_svm() where tune.method = "boot" was not normalised to "bootstrap" for the tune.control() sampling method
         - Documentation updated for the stratify/sampleIds behaviour of the inner tuning CV: bootstrap resampling (tune.method = "boot") is not group-aware or stratified, so the flags apply to tune.method = "cross" only; with n_cores <= 1 the final model's internal CV (svm.cross.k > 0) does not support stratified or group-aware folds
         - The randomState argument of rbioClass_svm_cv() is now wired up: when set, set.seed(randomState) is called before the outer CV fold assignment (reproducible CV). Previously the argument was accepted but ignored
         - The duplicate "unique sample IDs < folds" warning in rbioClass_svm() is now deduplicated: the e1071mc-side duplicate (emitted during fold construction in tune()/tune_mc()) is suppressed by the internal .suppress_dup_ids_warning() helper, so only the RBioFS up-front warning is shown
         - Code formatting normalised for rbioClass_svm(), rbioClass_svm_ncv_fs_v2(), rbioClass_svm_ncv_fs_v3() and rbioClass_svm_cv(): continuation lines re-aligned under the first argument (the final svm()/svm_mc() blocks of rbioClass_svm() were aligned to each other's opening line), the rbioClass_svm_ncv_fs_v3() body re-indented to the 2-space standard, roxygen \examples blocks re-aligned. No logic changed
         - Typos fixed in rbioClass_svm.R code and documentation: "Parallal" -> "Parallel" in the n_cores > 1 message; "ploynomial" -> "polynomial" in the kernel options docs; the no-significant-features stop message now reads "Try running with larger uni.alpha value, or univariate.fs = FALSE"; rf.ifs.ntree/rf.sfs.ntree docs corrected to the actual default (1001, not 501); "predited.value" -> "predicted.value"
          - rbioClass_svm() now always calls e1071mc::svm_mc() / e1071mc::tune_mc() (previously it fell back to e1071mc::svm() / e1071mc::tune() when n_cores <= 1 or NULL): with n_cores <= 1 these delegate to the serial implementations internally, but the inner tuning CV folds are built by the same e1071mc:::.svm_mc_assign_folds() helper in both paths, so stratify / sampleIds (leakage-proof tuning) are honoured whether or not parallelization is used. n_cores = NULL is still treated as 1 (serial). The model object now always carries an $n_cores field. Note: the final model's internal CV (svm.cross.k > 0) remains only leakage-proof when n_cores > 1; the nested CV wrappers are unaffected (they use svm.cross.k = 0)
+        - A bug fixed for rbio_shap_svm_label_prob() where the function crashes when the input SVM model was not trained with center.scale = FALSE
+        - A bug fixed for rbioClass_svm() where class weights were silently not applied to the model (wrong argument name "class.weight", corrected to "class.weights")
+        - A bug fixed for rbioClass_svm() where tune.method = "boot" was not normalised to "bootstrap" for the tune.control() sampling method
 
       - Update to PLS function(s)
         - Plot aesthetics updated for consistency for functions:
@@ -165,16 +165,16 @@ Update log
           - rbioFS_rf_initialFS(), rbioFS_rf_SFS()
           - rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2()
           - "rbiosvm_nestedcv" class updated with "sampleIds" and "sampleIdToFold" items for v1, v2, and v3 of rbioClass_svm_ncv_fs() functions
-        - A bug fixed for rbioClass_svm_cv(), rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where the z-score/min-max transform was fitted twice (once in the CV wrapper and again inside rbioClass_svm()): the transform is now fitted once on the outer-fold training rows, the inner model is trained on the already-transformed data (center.scale = FALSE), and the test fold is re-applied with the training-fold parameters
         - sampleIds validation and messaging added to rbioClass_svm_cv(), rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v2(): length check, class label conflict check for classification modelling, and a warning that the outer CV folds are row-level (use rbioClass_svm_ncv_fs_v3() for group-aware outer folds); the input sampleIds is now stored in the "rbiosvm_nestedcv" object for rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v2() (rbioClass_svm_cv() does not store it)
-        - A bug fixed for rbioClass_svm_cv(), rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where the "best" RMSE summary item was stored as the accuracy summary for regression modelling
         - Univariate FS path updated for rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3():
           - Per-fold uni.sig.fs is now stored (previously the full nested CV list was referenced)
           - limma::contrasts.fit is now namespaced (the contrast path was dead in the installed package)
           - NA P.Values (e.g. from NaN expression values after the log2 transform) are dropped instead of surviving as NA feature names
         - Explicit NaN/Inf guard for the univariate FS path (uni.log2trans = TRUE) of rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3(): input values below -2 are now rejected with a message that names the affected feature count (previously they produced NaN entries, NA P.Values and silently dropped features)
-         - A bug fixed for the in-fold univariate feature selection of rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where, when exactly one feature passed the FDR screen, the selection (P.Value < pcutoff) excluded that feature itself (pcutoff equals its own raw P) and the fold stopped with "No statistically significant features found" even though a significant feature existed: the selection now uses P.Value <= pcutoff
          - rbioFS_rf_initialFS() and rbioFS_rf_SFS() now return early with all features kept when the input has fewer than 3 features, instead of letting randomForest hit a C-level error at p = 2 (mtry = 1) that the CV wrappers had to catch and recover from
+        - A bug fixed for rbioClass_svm_cv(), rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where the z-score/min-max transform was fitted twice (once in the CV wrapper and again inside rbioClass_svm()): the transform is now fitted once on the outer-fold training rows, the inner model is trained on the already-transformed data (center.scale = FALSE), and the test fold is re-applied with the training-fold parameters
+        - A bug fixed for rbioClass_svm_cv(), rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where the "best" RMSE summary item was stored as the accuracy summary for regression modelling
+         - A bug fixed for the in-fold univariate feature selection of rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where, when exactly one feature passed the FDR screen, the selection (P.Value < pcutoff) excluded that feature itself (pcutoff equals its own raw P) and the fold stopped with "No statistically significant features found" even though a significant feature existed: the selection now uses P.Value <= pcutoff
          - A bug fixed for the outer feature selection loop of rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() where a failing fold k only surfaced after the remaining folds had already run (deferred error propagation): the loop is now sequential and aborts at the failing fold
 
       - Update to PCA function(s)
@@ -185,10 +185,10 @@ Update log
       - Update to Util function(s)
         - Plot aesthetics updated for consistency for function(s):
           - rbioUtil_perm_plot()
-        - A bug fixed for rbioUtil_fscount_plot() where function crashes when plotting
-        - A bug fixed for na_summary() where the by = "row" case on a data.frame/matrix input returned an empty vector (a loop over a length-0 vector): it now returns the per-row NA ratios like the by = "col" case
         - Roxygen tags fixed: "#' Title <name>" -> "#' @title <name>" for rbioUtil_fscount_plot(), rbioUtil_classif_accuracy() and the rbioUtil_perm_plot() methods (the generated Rd titles were literally "Title <name>"); broken \link{rbioClass_svm_shap_aggreated} target corrected to rbioClass_svm_shap_aggregated
         - Typos fixed in rbioUtil.R code and documentation (e.g. "NA ration" -> "NA ratio", "inoput" -> "input", "trainined" -> "trained", wrong documented defaults for plot.probLabel.outside and multi_plot.ncol)
+        - A bug fixed for rbioUtil_fscount_plot() where function crashes when plotting
+        - A bug fixed for na_summary() where the by = "row" case on a data.frame/matrix input returned an empty vector (a loop over a length-0 vector): it now returns the per-row NA ratios like the by = "col" case
 
       - Other updates
         - e1071 is fully removed as a depencency, replaced by e1071mc (https://github.com/jzhangc/e1071mc)
@@ -431,14 +431,14 @@ Update log
             - "rbiosvm_perm" class now has "model.type" to reflect regression or classification
           - rbioClass_svm_perm() now records run time
             - "rbiosvm_perm" class now has a "run.time" item to store the run time
-          - A bug fixed for rbioClass_svm_perm() where parallel computing fails to generate different random resampling results
-          - A bug fixed for rbioClass_svm_perm() where "by_feature_per_y" method fails to permutate columns
           - rbioClass_svm_predict() updated with regression study support. In such case, the function also requires outcome y input and outputs total RMSE
             - Accordingly, the "prediction" class updated with new items "model.type", "tot.predict.RMSE", and "newdata.y"
             - Accordingly, the print function of the "prediction" adjusted for regression study
           - rbioClass_svm_roc_auc() now supports regression study
             - Accordingly, and due to the required by ROC-AUC analysis, new argument "y.threshold" and "newdata.y" arguments added to convert continuous variable into categorical
             - The output is now a S3 class "svm_roc_auc", with all the appropriate items
+          - A bug fixed for rbioClass_svm_perm() where parallel computing fails to generate different random resampling results
+          - A bug fixed for rbioClass_svm_perm() where "by_feature_per_y" method fails to permutate columns
 
         - Update to PLS-DA function(s)
           - "rbiomvr" class updated with new item "model.type" for compatibility with the regression study
@@ -456,8 +456,8 @@ Update log
           - rbioFS_rf_sfs() now exports error_summary into a CSV file
           - New items added to the rf_ifs class: ntree, rf_iteration, initial_FS_run_time
           - New items added to the rf_sfs class: ntree, rf_iteration, SFS_run_time
-          - A bug fixed for rbioFS_rf_SFS_plot() y-axis range
           - Small syntax fixes   
+          - A bug fixed for rbioFS_rf_SFS_plot() y-axis range
           
            
     0.6.2
@@ -473,8 +473,8 @@ Update log
           - The "rbiomvr_ncomp_select" class now includes the "ncomp_selected" matrix
           - Print function added for the "rbiomvr_ncomp_select" class
           - The "newdata.y" argument changed to "newdata.label" for rbioClass_plsda_roc_auc()
-          - A bug fixed for the verbose functionality for rbioClass_plsda_perm() and rbioClass_plsda_ncomp_select()
           - The method "1sd" rbioClass_plsda_ncomp_select() changed to "1err"
+          - A bug fixed for the verbose functionality for rbioClass_plsda_perm() and rbioClass_plsda_ncomp_select()
           
         - Other updates
           - CPU cores now can be set for the functions suppporting parallel computing
@@ -490,9 +490,9 @@ Update log
           - rbioFS_plsda_vip_plot(): the function only accepts "rbiomvr_vip" class object
           
         - Update to SVM functions (non-Shiny):
-          - Fixed a bug where rbioClass_svm cannot handle group weight in the scenario of not all groups represent in the training data
           - S3 print method for relevant functions
           - Additional argument checks added for all functions
+          - Fixed a bug where rbioClass_svm cannot handle group weight in the scenario of not all groups represent in the training data
           
         - Update to PLS-DA functions (non-Shiny):
           - Changes made to rbioClass_plsda() and rbioClass_plsda_perm() to acconmmodate validation = "LOO"
@@ -627,9 +627,9 @@ Update log
         - Update to PLS-DA functions (non-Shiny):
           - More information added to the manual page for rbioFS_plsda_ncomp_select()
           - Additional arugment checks added to rbioFS_plsda_ncomp_select()
-          - A bug fixed where rbioFS_plsda_jackknife() fails if no coefs are > (or <) 0
           - Small changes made to message display pattern in rbioFS_plsda_jackknife()
           - Plot property auguments names unified for function only produce one type of plot
+          - A bug fixed where rbioFS_plsda_jackknife() fails if no coefs are > (or <) 0
         
         - Update to RF-FS functions:
           - rbioFS() now accepts R objects, in addition to csv files
