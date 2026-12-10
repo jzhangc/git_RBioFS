@@ -63,7 +63,7 @@ The function uses RMSEP as the stats for comparing original model with permutati
 
          Usually, we use the optimized PLS-DA model for \code{object}, which can be obtained from functions \code{\link{rbioClass_plsda}} and \code{\link{rbioClass_plsda_ncomp_select}}.
 
-         Data for permutation are object$centerX$centerX, meaning centered X are used if applicable.
+         Data for permutation are object$inputX (raw X); each refit applies the same whole-dataset transform as the original full model.
 
          Permutation methods are according to:
 

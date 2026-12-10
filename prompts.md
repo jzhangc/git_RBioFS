@@ -191,3 +191,6 @@ Update the version number to 0.8.4-<YYYYMMDD> for the current and next round of 
 **version bump to 0.8.4-20261208**
 Updarte version number: 0.8.4-20261208. Update the README.md file, following the existing format and naming convention. Commit and push the current version to the nightly branch.
 Note: the version number is not incremented because the changes are not user-facing, and the package is not yet on CRAN.
+
+**back port beta branch README.md to the nightly branch:**
+Back port the beta branch README.md information to the nightly branch. Specifically, update the nightly branch README.md to include the 0.8.3 updates as presented in the beta branch README.md (i.e. the "0.8.3 (December.3.2026)" block), with the title "0.8.3 (December.3.2026)", just like the beta branch. Then, all further updates to the nightly branch should be under "0.8.4 and beyond (Feature roadmap)" block. Additionally, follow the existing format. Commit and push the current version to the nightly branch.

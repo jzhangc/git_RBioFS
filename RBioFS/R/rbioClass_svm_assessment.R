@@ -29,7 +29,7 @@ rbioReg_svm_r2 <- function(object, newdata=NULL, newdata.y=NULL){
   }
 
   # computation
-  center_scale_newdata <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
+  center_scale_newdata <- .apply_zscore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
   pred <- predict(object, center_scale_newdata)
   err <- newdata.y - pred
   ss_res <- sum(err^2)  # sum of residual squares
@@ -150,7 +150,7 @@ rbioClass_svm_roc_auc <- function(object, fileprefix = NULL,
       test <- newdata
     } else{
       if (verbose) cat(paste0("Data re-transformed using fitted training parameters (z-score then min-max, as stored), prior to modelling.\n"))
-      centered_newdata <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
+      centered_newdata <- .apply_zscore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
       test <- centered_newdata
     }
   } else {
@@ -412,7 +412,7 @@ rbioClass_svm_roc_auc_inter <- function(object, fileprefix = NULL,
       test <- newdata
     } else{
       if (verbose) cat(paste0("Data re-transformed using fitted training parameters (z-score then min-max, as stored), prior to modelling.\n"))
-      centered_newdata <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
+      centered_newdata <- .apply_zscore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
       test <- centered_newdata
     }
   } else {
@@ -1701,7 +1701,7 @@ rbioReg_svm_rmse <- function(object, newdata=NULL, newdata.y=NULL){
   if (is.null(newdata)){
     out_rmse <- sqrt(object$tot.MSE)
   } else {
-    center_scale_newdata <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
+    center_scale_newdata <- .apply_zscore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
     pred <- predict(object, center_scale_newdata)
     err <- newdata.y - pred
     out_rmse <- sqrt(mean(err^2))
@@ -2159,7 +2159,7 @@ rbioClass_svm_pr_auc <- function(object, fileprefix = NULL,
       test <- newdata
     } else {
       if (verbose) cat(paste0("Data re-transformed using fitted training parameters (z-score then min-max, as stored), prior to modelling.\n"))
-      centered_newdata <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
+      centered_newdata <- .apply_zscore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
       test <- centered_newdata
     }
   } else {

@@ -92,7 +92,7 @@
 #' If \code{svm.cross.k} is set to 0, no cross validation is used for the final modelling.
 #'
 #' When \code{center.scale = TRUE}, the input transform is selected by \code{zscore} and \code{minmax}
-#' and is computed by \code{\link{zcore_minmax}}:
+#' and is computed by \code{\link{zscore_minmax}}:
 #' \itemize{
 #'   \item \code{zscore = TRUE} (default) applies z-score standardization, \code{(x - col.mean) / col.sd},
 #'     so every feature has mean \eqn{0} and SD \eqn{1}. The fitted column means and SDs are stored on the
@@ -223,7 +223,7 @@ rbioClass_svm <- function(x, y, center.scale = TRUE,
   if (center.scale){
     if (verbose) cat(paste0("Data transformed (z-score=", zscore, ", min-max=", minmax,
                             "); z-score applied first, then min-max.\n"))
-    centered_X <- zcore_minmax(x, zscore = zscore, minmax = minmax, verbose = FALSE)
+    centered_X <- zscore_minmax(x, zscore = zscore, minmax = minmax, verbose = FALSE)
     X <- centered_X$centerX
   } else {
     X <- x
@@ -691,7 +691,7 @@ rbioClass_svm_ncv_fs <- function(x, y,
     # test fold effectively untransformed (train/test scale mismatch).
     fs_transform <- NULL
     if (center.scale){
-      fs_transform <- zcore_minmax(cv_training_x, zscore = zscore, minmax = minmax, verbose = FALSE)
+      fs_transform <- zscore_minmax(cv_training_x, zscore = zscore, minmax = minmax, verbose = FALSE)
       fs_training_x <- fs_transform$centerX    # without y
     } else {
       fs_training_x <- cv_training_x
@@ -759,8 +759,8 @@ rbioClass_svm_ncv_fs <- function(x, y,
     # min-max, as fitted in nested_cvfs_func) to the test rows
     fs_test <- nested_cvfs.list[[i]]$fs_test
     if (!is.null(fs_transform)){
-      fs_test[, -1] <- .apply_zcore_minmax(fs_test[, -1],
-                                           params = .subset_zcore_minmax(fs_transform, fs),
+      fs_test[, -1] <- .apply_zscore_minmax(fs_test[, -1],
+                                           params = .subset_zscore_minmax(fs_transform, fs),
                                            verbose = FALSE)
     }
     pred <- predict(cv_m, newdata = fs_test[, -1])
@@ -1366,7 +1366,7 @@ rbioClass_svm_ncv_fs_v2 <- function(x, y,
     # (see nested_cvfs_func in rbioClass_svm_ncv_fs for the rationale).
     fs_transform <- NULL
     if (center.scale){
-      fs_transform <- zcore_minmax(cv_training_x, zscore = zscore, minmax = minmax, verbose = FALSE)
+      fs_transform <- zscore_minmax(cv_training_x, zscore = zscore, minmax = minmax, verbose = FALSE)
       fs_training_x <- fs_transform$centerX  # without y
     } else {
       fs_training_x <- cv_training_x
@@ -1405,8 +1405,8 @@ rbioClass_svm_ncv_fs_v2 <- function(x, y,
     # processing test data: re-apply the train-fold transform to the test rows
     fs_test <- dfm_randomized[which(fold == i, arr.ind = TRUE), ][, c("y", fs)]  # preserve y and selected features
     if (!is.null(fs_transform)){ # z-score then min-max, as fitted on the training rows
-      fs_test[, -1] <- .apply_zcore_minmax(fs_test[, -1],
-                                           params = .subset_zcore_minmax(fs_transform, fs),
+      fs_test[, -1] <- .apply_zscore_minmax(fs_test[, -1],
+                                           params = .subset_zscore_minmax(fs_transform, fs),
                                            verbose = FALSE)
     }
     pred <- predict(cv_m, newdata = fs_test[, -1])
@@ -1978,7 +1978,7 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
     # (see nested_cvfs_func in rbioClass_svm_ncv_fs for the rationale).
     fs_transform <- NULL
     if (center.scale){
-      fs_transform <- zcore_minmax(cv_training_x, zscore = zscore, minmax = minmax, verbose = FALSE)
+      fs_transform <- zscore_minmax(cv_training_x, zscore = zscore, minmax = minmax, verbose = FALSE)
       fs_training_x <- fs_transform$centerX  # without y
     } else {
       fs_training_x <- cv_training_x
@@ -2045,8 +2045,8 @@ rbioClass_svm_ncv_fs_v3 <- function(x, y,
     # features) to the test rows
     fs_test <- nested_cvfs.list[[i]]$fs_test
     if (!is.null(fs_transform)){
-      fs_test[, -1] <- .apply_zcore_minmax(fs_test[, -1],
-                                           params = .subset_zcore_minmax(fs_transform, fs),
+      fs_test[, -1] <- .apply_zscore_minmax(fs_test[, -1],
+                                           params = .subset_zscore_minmax(fs_transform, fs),
                                            verbose = FALSE)
     }
     pred <- predict(cv_m, newdata = fs_test[, -1])
@@ -2583,7 +2583,7 @@ rbioClass_svm_cv <- function(x, y,
     # (see nested_cvfs_func in rbioClass_svm_ncv_fs for the rationale).
     cv_transform <- NULL
     if (center.scale){
-      cv_transform <- zcore_minmax(cv_training_x, zscore = zscore, minmax = minmax, verbose = FALSE)
+      cv_transform <- zscore_minmax(cv_training_x, zscore = zscore, minmax = minmax, verbose = FALSE)
       cv_training_x <- cv_transform$centerX  # without y
     } else {
       cv_training_x <- cv_training_x
@@ -2600,7 +2600,7 @@ rbioClass_svm_cv <- function(x, y,
     cv_test <- dfm_randomized[which(fold == i, arr.ind = TRUE), ]
 
     if (!is.null(cv_transform)){ # z-score then min-max, as fitted on the training rows
-      cv_test[, -1] <- .apply_zcore_minmax(cv_test[, -1], params = cv_transform, verbose = FALSE)
+      cv_test[, -1] <- .apply_zscore_minmax(cv_test[, -1], params = cv_transform, verbose = FALSE)
     }
     pred <- predict(cv_m, newdata = cv_test[, -1])
     if (model_type == "classification"){
@@ -2860,7 +2860,7 @@ rbioClass_svm_predict <- function(object,
   }
   if (center.scale.newdata){
     if (verbose) cat("Data re-transformed using fitted training parameters (z-score then min-max, as stored), prior to predicting.")
-    centerdata <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
+    centerdata <- .apply_zscore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
     test <- centerdata
   } else {
     centerdata <- NULL

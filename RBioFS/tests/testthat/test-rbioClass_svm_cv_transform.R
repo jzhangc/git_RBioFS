@@ -18,11 +18,11 @@
 #       feature list (previously always NULL, read from the wrong list element).
 #  (T5) v3 group-aware OUTER folds: rows sharing a sampleId stay in one fold.
 #  (T1e/T1f) v3 test-fold re-application must restrict the stored fs_transform
-#       to the fold's selected features (.subset_zcore_minmax), mirroring
+#       to the fold's selected features (.subset_zscore_minmax), mirroring
 #       base/v2; the old code passed the FULL params, so sweep() recycled the
 #       per-column statistics positionally whenever the screen subsetted
 #       (0.8.5-20261207 correctness fix).
-#  (T6) performance sanity: zcore_minmax is not slower than base::scale
+#  (T6) performance sanity: zscore_minmax is not slower than base::scale
 #       (it is built on compiled matrixStats + sweep).
 
 # ---- shared fixture: features with large offset / scale so that the
@@ -51,8 +51,8 @@ test_that("T1a: rbioClass_svm_cv test fold uses the TRAIN-fold transform (z-scor
   fold <- obj$cv.fold  # original row order (classification: no shuffle)
   for (i in 1:3) {
     tr <- which(fold != i); te <- which(fold == i)
-    params <- zcore_minmax(d$x[tr, ], zscore = TRUE, minmax = FALSE, verbose = FALSE)
-    expected <- RBioFS:::.apply_zcore_minmax(d$x[te, ], params = params, verbose = FALSE)
+    params <- zscore_minmax(d$x[tr, ], zscore = TRUE, minmax = FALSE, verbose = FALSE)
+    expected <- RBioFS:::.apply_zscore_minmax(d$x[te, ], params = params, verbose = FALSE)
     observed <- as.matrix(obj$cv.models[[i]]$cv_test_data[, -1, drop = FALSE])
     expect_equal(as.numeric(expected), as.numeric(observed), tolerance = 1e-10,
                  info = paste("fold", i, "test transform mismatch"))
@@ -72,8 +72,8 @@ test_that("T1b: rbioClass_svm_cv test fold uses the TRAIN-fold transform (min-ma
   fold <- obj$cv.fold
   for (i in 1:3) {
     tr <- which(fold != i); te <- which(fold == i)
-    params <- zcore_minmax(d$x[tr, ], zscore = FALSE, minmax = TRUE, verbose = FALSE)
-    expected <- RBioFS:::.apply_zcore_minmax(d$x[te, ], params = params, verbose = FALSE)
+    params <- zscore_minmax(d$x[tr, ], zscore = FALSE, minmax = TRUE, verbose = FALSE)
+    expected <- RBioFS:::.apply_zscore_minmax(d$x[te, ], params = params, verbose = FALSE)
     observed <- as.matrix(obj$cv.models[[i]]$cv_test_data[, -1, drop = FALSE])
     expect_equal(as.numeric(expected), as.numeric(observed), tolerance = 1e-10)
   }
@@ -94,8 +94,8 @@ test_that("T1c: ncv_fs_v2 test fold uses the TRAIN-fold transform", {
     fs <- obj$nested.cv.models[[i]]$selected.features
     # the transform is column-wise, so fitting on the selected columns of the
     # training rows gives identical parameters to subsetting the full fit
-    params <- zcore_minmax(d$x[tr, fs, drop = FALSE], zscore = TRUE, minmax = FALSE, verbose = FALSE)
-    expected <- RBioFS:::.apply_zcore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
+    params <- zscore_minmax(d$x[tr, fs, drop = FALSE], zscore = TRUE, minmax = FALSE, verbose = FALSE)
+    expected <- RBioFS:::.apply_zscore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
     observed <- as.matrix(obj$nested.cv.models[[i]]$cv_test_data[, fs, drop = FALSE])
     expect_equal(as.numeric(expected), as.numeric(observed), tolerance = 1e-10)
   }
@@ -116,8 +116,8 @@ test_that("T1d: ncv_fs (v1) test fold uses the TRAIN-fold transform", {
     fs <- obj$nested.cv.models[[i]]$selected.features
     # the transform is column-wise, so fitting on the selected columns of the
     # training rows gives identical parameters to subsetting the full fit
-    params <- zcore_minmax(d$x[tr, fs, drop = FALSE], zscore = TRUE, minmax = FALSE, verbose = FALSE)
-    expected <- RBioFS:::.apply_zcore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
+    params <- zscore_minmax(d$x[tr, fs, drop = FALSE], zscore = TRUE, minmax = FALSE, verbose = FALSE)
+    expected <- RBioFS:::.apply_zscore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
     observed <- as.matrix(obj$nested.cv.models[[i]]$cv_test_data[, fs, drop = FALSE])
     expect_equal(as.numeric(expected), as.numeric(observed), tolerance = 1e-10)
   }
@@ -141,9 +141,9 @@ test_that("T1e: ncv_fs_v3 test fold uses the TRAIN-fold transform restricted to 
     if (length(fs) < p_full) n_subset_folds <- n_subset_folds + 1L
     # the transform is column-wise, so fitting on the full training rows then
     # subsetting the params is identical to fitting on the selected columns
-    params <- RBioFS:::.subset_zcore_minmax(
-      zcore_minmax(d$x[tr, ], zscore = TRUE, minmax = FALSE, verbose = FALSE), fs)
-    expected <- RBioFS:::.apply_zcore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
+    params <- RBioFS:::.subset_zscore_minmax(
+      zscore_minmax(d$x[tr, ], zscore = TRUE, minmax = FALSE, verbose = FALSE), fs)
+    expected <- RBioFS:::.apply_zscore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
     observed <- as.matrix(obj$nested.cv.models[[i]]$cv_test_data[, fs, drop = FALSE])
     expect_equal(as.numeric(expected), as.numeric(observed), tolerance = 1e-10,
                  info = paste("fold", i, "test transform mismatch"))
@@ -153,9 +153,9 @@ test_that("T1e: ncv_fs_v3 test fold uses the TRAIN-fold transform restricted to 
     if (length(fs) < p_full) {
       # suppressWarnings: the buggy call intentionally reproduces the old
       # full-params application, whose sweep() emits "STATS is longer"
-      buggy <- suppressWarnings(RBioFS:::.apply_zcore_minmax(
+      buggy <- suppressWarnings(RBioFS:::.apply_zscore_minmax(
         d$x[te, fs, drop = FALSE],
-        params = zcore_minmax(d$x[tr, ], zscore = TRUE, minmax = FALSE, verbose = FALSE),
+        params = zscore_minmax(d$x[tr, ], zscore = TRUE, minmax = FALSE, verbose = FALSE),
         verbose = FALSE))
       expect_false(isTRUE(all.equal(expected, buggy, tolerance = 1e-6)),
                    info = paste("fold", i, "fixture does not discriminate the old bug"))
@@ -183,18 +183,18 @@ test_that("T1f: ncv_fs_v3 test fold transform restricted to selected features (m
     tr <- which(fold != i); te <- which(fold == i)
     fs <- obj$nested.cv.models[[i]]$selected.features
     if (length(fs) < p_full) n_subset_folds <- n_subset_folds + 1L
-    params <- RBioFS:::.subset_zcore_minmax(
-      zcore_minmax(d$x[tr, ], zscore = FALSE, minmax = TRUE, verbose = FALSE), fs)
-    expected <- RBioFS:::.apply_zcore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
+    params <- RBioFS:::.subset_zscore_minmax(
+      zscore_minmax(d$x[tr, ], zscore = FALSE, minmax = TRUE, verbose = FALSE), fs)
+    expected <- RBioFS:::.apply_zscore_minmax(d$x[te, fs, drop = FALSE], params = params, verbose = FALSE)
     observed <- as.matrix(obj$nested.cv.models[[i]]$cv_test_data[, fs, drop = FALSE])
     expect_equal(as.numeric(expected), as.numeric(observed), tolerance = 1e-10,
                  info = paste("fold", i, "test transform mismatch"))
     if (length(fs) < p_full) {
       # suppressWarnings: the buggy call intentionally reproduces the old
       # full-params application, whose sweep() emits "STATS is longer"
-      buggy <- suppressWarnings(RBioFS:::.apply_zcore_minmax(
+      buggy <- suppressWarnings(RBioFS:::.apply_zscore_minmax(
         d$x[te, fs, drop = FALSE],
-        params = zcore_minmax(d$x[tr, ], zscore = FALSE, minmax = TRUE, verbose = FALSE),
+        params = zscore_minmax(d$x[tr, ], zscore = FALSE, minmax = TRUE, verbose = FALSE),
         verbose = FALSE))
       expect_false(isTRUE(all.equal(expected, buggy, tolerance = 1e-6)),
                    info = paste("fold", i, "fixture does not discriminate the old bug"))
@@ -308,12 +308,12 @@ test_that("T5: ncv_fs_v3 outer folds keep sampleIds together", {
   expect_equal(length(unique(obj$cv.fold)), 4)
 })
 
-# T6: zcore_minmax performance sanity (compiled matrixStats + sweep path)
-test_that("T6: zcore_minmax is competitive with base::scale", {
+# T6: zscore_minmax performance sanity (compiled matrixStats + sweep path)
+test_that("T6: zscore_minmax is competitive with base::scale", {
   set.seed(2026)
   big <- matrix(rnorm(500 * 2000), 500, 2000)
   t_scale <- system.time(base::scale(big))["elapsed"]
-  t_zm    <- system.time(zcore_minmax(big, zscore = TRUE, minmax = FALSE, verbose = FALSE))["elapsed"]
+  t_zm    <- system.time(zscore_minmax(big, zscore = TRUE, minmax = FALSE, verbose = FALSE))["elapsed"]
   # generous margin to stay robust on slow CI machines; the point is that the
   # matrixStats-based path is not an order of magnitude slower
   expect_lt(t_zm, max(3 * t_scale, 5))

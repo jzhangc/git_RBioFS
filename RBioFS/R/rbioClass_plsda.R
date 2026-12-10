@@ -6,23 +6,41 @@
 #' @param ncomp Number of components to be used for modelling. Default is \code{length(unique(y)) - 1}.
 #' @param method PLS-DA modelling method. Four PLSR algorithms are available: the kernel algorithm ("kernelpls"), the wide kernel algorithm ("widekernelpls"),
 #'               SIMPLS ("simpls") and the classical orthogonal scores algorithm (also known as NIPALS) ("oscorespls"). Default is the popular \code{"simpls"}.
-#' @param scale Logical, whether to scale the data or not. Default is \code{TRUE}.
+#' @param scale \code{Deprecated.} Legacy alias of \code{zscore}. Use \code{zscore} instead.
+#'               Kept for backward compatibility; if both \code{zscore} and \code{scale} are
+#'               supplied and differ, a warning is issued and \code{zscore} wins.
+#' @param zscore Logical, whether to apply z-score standardization. Default is \code{TRUE}.
+#' @param minmax Logical, whether to apply min-max normalization (after z-score, per
+#'               \code{\link{zscore_minmax}}). Only supported with \code{validation = "none"}
+#'               (see Details). Default is \code{FALSE}.
 #' @param validation Cross validation methods. Options are "none", "CV" (fold), "LOO" (leave-one-out). Default is \code{"CV"}.
 #' @param segments Set only when \code{validation = "CV"}, the number of segment to be set. Default is \code{10}.
 #' @param segments.type Method to set up the segments. Options are \code{"random", "consecutive", "interleaved"}. Default is \code{"random"}.
 #' @param jackknife If to use jack-knife procedure. Default is \code{TRUE}.
 #' @param ... Additional arguments for \code{mvr} function from \code{pls} package.
 #' @param verbose whether to display messages. Default is \code{TRUE}. This will not affect error or warning messages.
-#' @details The center and scale processes are handled by \code{\link{center_scale}} function.
-#'          Therefore, the \code{center} and \code{scale} arguments \code{pls::mvr} are set to \code{FALSE}.
+#' @details The whole-dataset transform (z-score and/or min-max) is handled by the
+#'          \code{\link{zscore_minmax}} function. The full model is fit on the
+#'          whole-dataset transformed \code{x}. The validation CV ("CV"/"LOO") uses
+#'          center and z-score fit per segment on the segment's training rows only
+#'          (leak-free): \code{x} is centered before \code{pls::plsr} and \code{plsr}
+#'          is called with \code{center = TRUE} and \code{scale = <zscore>}.
 #'
-#'          The function always centers the data.
+#'          Limitation: \code{minmax = TRUE} requires \code{validation = "none"}.
+#'          \code{pls::mvrCv} can only fit per-segment center + z-score, so
+#'          min-max validation CV is unsupported; use \code{validation = "none"}
+#'          (all rows are the model's own training data, so a whole-dataset
+#'          fit is leak-free by construction).
 #'
 #' @return Returns a PLS-DA model object, with classes "mvr" and "rbiomvr".
 #'
 #'        Additional items for \code{rbiomvr} object to \code{mvr} object from pls package:
 #'
-#'        \code{centerX}: centered X data if applicable, with scale option.
+#'        \code{centerX}: a \code{\link{zscore_minmax}} result: whole-dataset
+#'        transform (z-score and/or min-max) of the model-fit data, with fields
+#'        \code{centerX}, \code{zscore}, \code{meanX}, \code{columnSD}, \code{minmax},
+#'        \code{colMin}, \code{colMax}, \code{n.na}, plus a legacy \code{scale}
+#'        field equal to \code{zscore} for backward compatibility.
 #'
 #'        \code{dummy_y}: dummified y
 #'
@@ -51,6 +69,8 @@
 #' @export
 rbioClass_plsda <- function(x, y, ncomp = length(unique(y)) - 1, method = "simpls",
                             scale = TRUE,
+                            zscore = TRUE,
+                            minmax = FALSE,
                             validation = c("none", "CV", "LOO"),
                             segments = 10, segments.type = "random",
                             jackknife = TRUE, ...,
@@ -67,12 +87,48 @@ rbioClass_plsda <- function(x, y, ncomp = length(unique(y)) - 1, method = "simpl
   }
   if (is.null(ncomp))stop("please set the ncomp number.")
 
+  ## transform options: `zscore` supersedes the deprecated `scale` alias
+  if (!is.logical(zscore) || length(zscore) != 1L || is.na(zscore))
+    stop("`zscore` must be a single TRUE or FALSE.")
+  if (!is.logical(minmax) || length(minmax) != 1L || is.na(minmax))
+    stop("`minmax` must be a single TRUE or FALSE.")
+  if (!missing(zscore) && !missing(scale) && !identical(as.logical(zscore), as.logical(scale)))
+    warning("'scale' is deprecated; use 'zscore' instead. Both were supplied and differ; 'zscore' wins.")
+  zscore_eff <- if (!missing(zscore)) zscore else if (!missing(scale)) scale else TRUE
+  minmax_eff <- minmax
+
+  # min-max cannot be expressed inside the validation CV: pls::mvrCv fits
+  # per-segment center + z-score only.
+  if (minmax_eff && validation != "none")
+    stop("minmax = TRUE is only supported with validation = \"none\": pls::mvrCv ",
+         "fits per-segment center + z-score only, so min-max validation CV is ",
+         "unsupported. Use validation = \"none\" (the whole dataset is the model's ",
+         "own training data, so a whole-dataset min-max fit is leak-free by ",
+         "construction).")
+
   ## data processing
-  # X
-  if (verbose) cat(paste0("data centered with the scale option ", ifelse(scale, "\"ON\" ", "\"OFF\" "), "prior to modelling..."))
-  centered_X <- center_scale(x, scale = scale)  # center data with the option of scaling
+  # X: center ONLY for the z-score/center-only paths. Do not bake
+  # whole-dataset scaling into X: the validation CV (pls::mvrCv) fits the SD
+  # per segment on the segment's training rows (scale = <zscore_eff>), and the
+  # fit function re-centers per segment (center = TRUE reaches it via the ...
+  # dots), so the CV uses per-segment training-only statistics (leak-free).
+  # The full model fit applies the same center + scale on all rows, which is
+  # correct: all rows are the model's own training data in this call.
+  # For minmax = TRUE (validation = "none" only), the whole-dataset z-score
+  # + min-max transform is applied up front and plsr runs untransformed.
+  if (verbose) cat(paste0("data transform: zscore ", ifelse(zscore_eff, "\"ON\"", "\"OFF\""),
+                          ", minmax ", ifelse(minmax_eff, "\"ON\"", "\"OFF\""),
+                          " (whole-dataset transform applied to the full model fit and stored params only) prior to modelling..."))
+  if (minmax_eff) {
+    X <- zscore_minmax(x, zscore = zscore_eff, minmax = TRUE, verbose = FALSE)$centerX
+    plsr_scale <- FALSE
+    plsr_center <- FALSE
+  } else {
+    X <- center_scale(x, scale = FALSE)$centerX
+    plsr_scale <- zscore_eff
+    plsr_center <- TRUE
+  }
   if (verbose) cat("DONE!\n")
-  X <- centered_X$centerX
   # Y
   Y <- dummy(y)
   # constract dataframe for modelling
@@ -82,16 +138,30 @@ rbioClass_plsda <- function(x, y, ncomp = length(unique(y)) - 1, method = "simpl
 
   ## modelling
   if (validation == "LOO") {
-    segments.type <- NA
     out_model <- plsr(Y ~ X, data = model_dfm, ncomp = ncomp,
-                      method = method, scale = FALSE, center = FALSE,
+                      method = method, scale = plsr_scale, center = plsr_center,
                       validation = validation, jackknife = TRUE, ...)
   } else {
     out_model <- plsr(Y ~ X, data = model_dfm, ncomp = ncomp,
-                      method = method, scale = FALSE, center = FALSE,
-                      validation = validation, segments = segments, segments.type = segments.type, jackknife = TRUE, ...)
+                      method = method, scale = plsr_scale, center = plsr_center,
+                      validation = validation, segments = segments,
+                      segment.type = segments.type, jackknife = TRUE, ...)
   }
-  out_model$centerX <- centered_X
+  # whole-dataset transform = full-model fit data (API: perm refits, roc/predict newdata re-application)
+  if (minmax_eff || zscore_eff) {
+    transform_params <- zscore_minmax(x, zscore = zscore_eff, minmax = minmax_eff, verbose = FALSE)
+  } else {
+    # center-only special case: zscore_minmax() requires at least one flag,
+    # so build the equivalent params list by hand (sweep: never column-recycle)
+    mu <- matrixStats::colMeans2(x)
+    transform_params <- list(centerX = sweep(x, 2, mu, "-"),
+                             zscore = FALSE, meanX = mu, columnSD = NULL,
+                             minmax = FALSE, colMin = NULL, colMax = NULL,
+                             n.na = 0L)
+    class(transform_params) <- "zscore_minmax"
+  }
+  transform_params$scale <- zscore_eff  # legacy field: old consumer code reads object$centerX$scale
+  out_model$centerX <- transform_params
   out_model$dummy_y <- Y
   out_model$inputX <- x
   out_model$inputY <- y
@@ -670,7 +740,7 @@ print.rbiomvr_ncomp_select <- function(x, ...){
 #'
 #'          Usually, we use the optimized PLS-DA model for \code{object}, which can be obtained from functions \code{\link{rbioClass_plsda}} and \code{\link{rbioClass_plsda_ncomp_select}}.
 #'
-#'          Data for permutation are object$centerX$centerX, meaning centered X are used if applicable.
+#'          Data for permutation are object$inputX (raw X); each refit applies the same whole-dataset transform as the original full model.
 #'
 #'          Permutation methods are according to:
 #'
@@ -730,11 +800,14 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
   by_y_func <- function(i){
     set.seed(i)
     perm_y <- object$inputY[sample(1:length(object$inputY))]  # sample label permutation
-    perm_model <- rbioClass_plsda(x = object$centerX$centerX, y = factor(perm_y, levels = unique(perm_y)),
-                                  ncomp = ncomp, scale = FALSE, validation = object$validation_method,
+    perm_model <- rbioClass_plsda(x = object$inputX, y = factor(perm_y, levels = unique(perm_y)),
+                                  ncomp = ncomp,
+                                  zscore = if (is.null(object$centerX$zscore)) object$centerX$scale else object$centerX$zscore,
+                                  minmax = isTRUE(object$centerX$minmax),
+                                  validation = object$validation_method,
                                   segments = length(object$validation$segments),
-                                  segments.type = object$out_model$validation_segments_type,
-                                  verbose = FALSE)  # permutated data modelling. NOTE: the x data is already scaled and centred
+                                  segments.type = object$validation_segments_type,
+                                  verbose = FALSE)  # permutated data modelling; the package applies the same whole-dataset transform as the original full fit
     perm_rmsep <- pls::RMSEP(perm_model)  # permutation model RMSEP
 
     perm_rmsep_dfm <- foreach(j = 1:dim(perm_rmsep$val)[2], .combine = "rbind") %do% {
@@ -752,7 +825,7 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
   by_feature_per_y_func <- function(i){
     set.seed(i)
     perm_x <- foreach(m = dimnames(rmsep$val)[[2]], .combine = "rbind") %do% {
-      sub_dat <- object$centerX$centerX[which(object$inputY == m), ]  # subsetting the centre-scaled X by label (Y)
+      sub_dat <- object$inputX[which(object$inputY == m), ]  # subsetting the raw X by label (Y)
       sub_dat_colnames <- colnames(sub_dat)
       perm_dat <- sub_dat[, sample(1:ncol(sub_dat))]
       # perm_dat <- foreach(n = 1:ncol(sub_dat), .combine = "cbind") %do% {
@@ -764,10 +837,13 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
     }
 
     perm_model <- rbioClass_plsda(x = perm_x, y = object$inputY,
-                                  ncomp = ncomp, scale = FALSE, validation = object$validation_method,
+                                  ncomp = ncomp,
+                                  zscore = if (is.null(object$centerX$zscore)) object$centerX$scale else object$centerX$zscore,
+                                  minmax = isTRUE(object$centerX$minmax),
+                                  validation = object$validation_method,
                                   segments = length(object$validation$segments),
-                                  segments.type = object$out_model$validation_segments_type,
-                                  verbose = FALSE)  # permutated data modelling. NOTE: the x data is already scaled and centred
+                                  segments.type = object$validation_segments_type,
+                                  verbose = FALSE)  # permutated data modelling; the package applies the same whole-dataset transform as the original full fit
     perm_rmsep <- pls::RMSEP(perm_model)  # permutation model RMSEP
 
     perm_rmsep_dfm <- foreach(j = 1:dim(perm_rmsep$val)[2], .combine = "rbind") %do% {
@@ -1898,10 +1974,10 @@ rbioClass_plsda_roc_auc <- function(object, newdata, newdata.label, center.newda
       if (verbose) cat("y is converted to factor. \n")
       newdata.label <- factor(newdata.label, levels = unique(newdata.label))
     }
-    ## center data with the option of scaling
+    ## re-apply the training-fit transform (z-score and/or min-max) to newdata
     if (center.newdata){
-      if (verbose) cat("Data center.scaled using training data column mean and sd, prior to modelling.\n")
-      centerdata <- t((t(newdata) - object$centerX$meanX) / object$centerX$columnSD)
+      if (verbose) cat("Data center.scaled using training data fitted parameters, prior to modelling.\n")
+      centerdata <- .apply_zscore_minmax(newdata, params = object$centerX, verbose = FALSE)
       newdata <- centerdata
     }
     outcome <- newdata.label
@@ -2141,7 +2217,7 @@ rbioClass_plsda_predict <- function(object, comps = object$ncomp,
   ## argument check
   if (!any(class(object) %in% c("rbiomvr"))) stop("object needs to be a \"rbiomvr\" class.")
   if (object$model.type != "classification") stop("object needs to have model.type = \"classification\"")
-  if (!any(class(x) %in% c("data.frame", "matrix")) & !is.null(dim(x)))stop("x needs to be a matrix, data.frame or vector.")
+  if (!any(class(newdata) %in% c("data.frame", "matrix")) & !is.null(dim(newdata)))stop("newdata needs to be a matrix, data.frame or vector.")
   if (any(class(newdata) == "data.frame") | is.null(dim(newdata))){
     if (verbose) cat("newdata converted to a matrix object.\n")
     # newdata <- as.matrix(sapply(newdata, as.numeric))
@@ -2161,10 +2237,10 @@ rbioClass_plsda_predict <- function(object, comps = object$ncomp,
       stop("plot.sampleLabel.vector has to be the same length as nrow(newdata).")}
   }
 
-  ## center data with the option of scaling
+  ## re-apply the training-fit transform (z-score and/or min-max) to newdata
   if (center.newdata){
-    if (verbose) cat("Data center.scaled using training data column mean and sd, prior to modelling.\n")
-    centerdata <- t((t(newdata) - object$centerX$meanX) / object$centerX$columnSD)
+    if (verbose) cat("Data center.scaled using training data fitted parameters, prior to modelling.\n")
+    centerdata <- .apply_zscore_minmax(newdata, params = object$centerX, verbose = FALSE)
     test <- centerdata
   } else {
     centerdata <- NULL

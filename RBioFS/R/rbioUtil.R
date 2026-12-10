@@ -160,7 +160,7 @@ rbioUtil_classif_accuracy <- function(object, newdata, newdata.label, center.sca
   ## process data
   if (center.scale.newdata){ # re-apply the fitted train transform (z-score then min-max) to test data
     if (verbose) cat(paste0("Data re-transformed using fitted training parameters (z-score then min-max, as stored), prior to modelling.\n"))
-    centered_newdata <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
+    centered_newdata <- .apply_zscore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
     test <- centered_newdata
   } else {
     centered_newdata <- NULL
@@ -625,7 +625,7 @@ rbio_shap_svm_label_prob <- function(object, newdata, col_idx = NULL, ...) {
 
   # --- prediction ---
   if (!is.null(object$center.scaledX)) {
-    x <- .apply_zcore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
+    x <- .apply_zscore_minmax(newdata, params = object$center.scaledX, verbose = FALSE)
   } else {
     x <- newdata
   }
@@ -811,7 +811,7 @@ sv_importance_shapviz <- function(object, kind = c("bar", "beeswarm", "both", "n
 }
 
 
-#' @title zcore_minmax
+#' @title zscore_minmax
 #'
 #' @description A faster, drop-in replacement for \code{\link{center_scale}} that supports
 #'   both z-score standardization and min-max normalization, applied to matrix or data.frame
@@ -837,7 +837,7 @@ sv_importance_shapviz <- function(object, kind = c("bar", "beeswarm", "both", "n
 #' @param verbose Logical. Whether to print progress messages. Default is \code{TRUE}. This
 #'   controls messages only, not warnings or errors.
 #'
-#' @return A list (S3 class \code{"zcore_minmax"}) with:
+#' @return A list (S3 class \code{"zscore_minmax"}) with:
 #' \describe{
 #'   \item{centerX}{The transformed data as a numeric matrix (z-score first, then min-max).}
 #'   \item{zscore}{The \code{zscore} flag that was used.}
@@ -855,7 +855,7 @@ sv_importance_shapviz <- function(object, kind = c("bar", "beeswarm", "both", "n
 #'   \strong{Re-applying the transform to new data.} The returned object carries the fitted
 #'   parameters, so the identical transform can be reproduced on new data:
 #' \preformatted{
-#'   x_train <- zcore_minmax(train, zscore = TRUE, minmax = TRUE)
+#'   x_train <- zscore_minmax(train, zscore = TRUE, minmax = TRUE)
 #'   z <- sweep(sweep(new, 2, x_train$meanX, "-"), 2, x_train$columnSD, "/")
 #'   if (x_train$minmax)
 #'     z <- sweep(sweep(z, 2, x_train$colMin, "-"), 2, (x_train$colMax - x_train$colMin), "/")
@@ -892,11 +892,11 @@ sv_importance_shapviz <- function(object, kind = c("bar", "beeswarm", "both", "n
 #' @examples
 #' \dontrun{
 #' # z-score only (drop-in for center_scale(x, scale = TRUE))
-#' res <- zcore_minmax(x, zscore = TRUE, minmax = FALSE)
+#' res <- zscore_minmax(x, zscore = TRUE, minmax = FALSE)
 #' centered <- res$centerX
 #'
 #' # z-score then min-max
-#' res2 <- zcore_minmax(x, zscore = TRUE, minmax = TRUE)
+#' res2 <- zscore_minmax(x, zscore = TRUE, minmax = TRUE)
 #'
 #' # re-apply the fitted transform to new data
 #' new_z <- sweep(sweep(newdata, 2, res2$meanX, "-"), 2, res2$columnSD, "/")
@@ -904,7 +904,7 @@ sv_importance_shapviz <- function(object, kind = c("bar", "beeswarm", "both", "n
 #' }
 #'
 #' @export
-zcore_minmax <- function(x,
+zscore_minmax <- function(x,
                          zscore = TRUE,
                          minmax = FALSE,
                          na.rm = TRUE,
@@ -997,20 +997,20 @@ zcore_minmax <- function(x,
     colMax = col_max,
     n.na = x_na
   )
-  class(out) <- "zcore_minmax"
+  class(out) <- "zscore_minmax"
   out
 }
 
 
-#' @title print.zcore_minmax
+#' @title print.zscore_minmax
 #'
-#' @rdname zcore_minmax
-#' @param x A \code{"zcore_minmax"} object returned by \code{\link{zcore_minmax}}.
+#' @rdname zscore_minmax
+#' @param x A \code{"zscore_minmax"} object returned by \code{\link{zscore_minmax}}.
 #' @param ... Ignored.
 #' @return Invisible \code{x}.
 #' @export
-print.zcore_minmax <- function(x, ...) {
-  cat("zcore_minmax result\n")
+print.zscore_minmax <- function(x, ...) {
+  cat("zscore_minmax result\n")
   cat("  transformed matrix:  ", nrow(x$centerX), " samples x ", ncol(x$centerX), " features\n", sep = "")
   cat("  zscore:              ", x$zscore, "\n", sep = "")
   cat("  minmax:              ", x$minmax, "\n", sep = "")
@@ -1025,9 +1025,9 @@ print.zcore_minmax <- function(x, ...) {
 }
 
 
-#' Re-apply a fitted \code{zcore_minmax} transform to new data.
+#' Re-apply a fitted \code{zscore_minmax} transform to new data.
 #'
-#' @description Internal helper that mirrors \code{\link{zcore_minmax}}'s fitted parameters
+#' @description Internal helper that mirrors \code{\link{zscore_minmax}}'s fitted parameters
 #'   to new data, preserving the stored transform order (z-score first, then min-max). It is
 #'   the single, consistent way to transform test / new data with the parameters fitted on the
 #'   training set, and supersedes the legacy ad-hoc expression
@@ -1036,8 +1036,8 @@ print.zcore_minmax <- function(x, ...) {
 #'
 #' @param x A \code{"newdata"} matrix or data.frame to transform. Conventionally rows are
 #'   samples, columns are features; must have the same number of columns as the fitted params.
-#' @param params A fitted parameters list as returned by \code{\link{zcore_minmax}} (i.e. an
-#'   \code{"rbiosvm"} object's \code{center.scaledX} element, or a \code{zcore_minmax} result).
+#' @param params A fitted parameters list as returned by \code{\link{zscore_minmax}} (i.e. an
+#'   \code{"rbiosvm"} object's \code{center.scaledX} element, or a \code{zscore_minmax} result).
 #'   Recognised fields: \code{zscore}, \code{minmax}, \code{meanX}, \code{columnSD},
 #'   \code{colMin}, \code{colMax}.
 #' @param verbose Logical. Whether to print progress messages. Default is \code{TRUE}.
@@ -1053,7 +1053,7 @@ print.zcore_minmax <- function(x, ...) {
 #'   \code{center.scale = FALSE} behaviour.
 #'
 #' @keywords internal
-.apply_zcore_minmax <- function(x, params, verbose = TRUE) {
+.apply_zscore_minmax <- function(x, params, verbose = TRUE) {
   if (is.null(params) || length(params) == 0L)
     return(x)
 
@@ -1095,17 +1095,17 @@ print.zcore_minmax <- function(x, ...) {
 }
 
 
-#' Subset a fitted \code{zcore_minmax} transform to a set of columns.
+#' Subset a fitted \code{zscore_minmax} transform to a set of columns.
 #'
-#' @description Internal helper that restricts a fitted \code{\link{zcore_minmax}}
+#' @description Internal helper that restricts a fitted \code{\link{zscore_minmax}}
 #'   object to the columns named in \code{cols}, so the transform can be
-#'   re-applied (via \code{\link{.apply_zcore_minmax}}) to a
+#'   re-applied (via \code{\link{.apply_zscore_minmax}}) to a
 #'   data matrix holding only those columns. Needed in the nested CV wrappers,
 #'   where the transform is fitted on the full (constant-column-removed)
 #'   training matrix but only the feature-selection subset is modelled/tested.
 #'   The transform is strictly column-wise, so the subset parameters are exact.
 #'
-#' @param params A fitted parameters list as returned by \code{\link{zcore_minmax}}.
+#' @param params A fitted parameters list as returned by \code{\link{zscore_minmax}}.
 #'   \code{NULL} is returned unchanged.
 #' @param cols Column names to keep.
 #'
@@ -1113,7 +1113,7 @@ print.zcore_minmax <- function(x, ...) {
 #'   \code{colMin} and \code{colMax} restricted to \code{cols} (NULL fields stay NULL).
 #'
 #' @keywords internal
-.subset_zcore_minmax <- function(params, cols) {
+.subset_zscore_minmax <- function(params, cols) {
   if (is.null(params)) return(params)
   params$centerX  <- params$centerX[, cols, drop = FALSE]
   params$meanX    <- params$meanX[cols]

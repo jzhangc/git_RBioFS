@@ -134,7 +134,7 @@ Same goes for \code{svm.cross.k} argument.
 If \code{svm.cross.k} is set to 0, no cross validation is used for the final modelling.
 
 When \code{center.scale = TRUE}, the input transform is selected by \code{zscore} and \code{minmax}
-and is computed by \code{\link{zcore_minmax}}:
+and is computed by \code{\link{zscore_minmax}}:
 \itemize{
   \item \code{zscore = TRUE} (default) applies z-score standardization, \code{(x - col.mean) / col.sd},
     so every feature has mean \eqn{0} and SD \eqn{1}. The fitted column means and SDs are stored on the

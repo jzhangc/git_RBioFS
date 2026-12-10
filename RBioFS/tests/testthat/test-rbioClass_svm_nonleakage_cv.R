@@ -43,11 +43,11 @@ test_that("2.4(b) group-aware sampleIds keeps rows of one id together across inn
 test_that("2.4(c) minmax=TRUE tuned params equal a manual scale=FALSE inner tune (scale-fix regression gate)", {
   y <- factor(c(rep("A", 30), rep("B", 30)))
   # Manual reproduction mirrors rbioClass_svm's exact RNG sequence:
-  #   set.seed -> rnorm(x) -> zcore_minmax (deterministic, no RNG) -> tune (sample perm)
+  #   set.seed -> rnorm(x) -> zscore_minmax (deterministic, no RNG) -> tune (sample perm)
   # so the inner CV folds are identical and the scale=FALSE inner tune must match.
   set.seed(2028)
   x <- matrix(rnorm(60 * 6), 60, 6)
-  centered <- zcore_minmax(x, zscore = FALSE, minmax = TRUE, verbose = FALSE)
+  centered <- zscore_minmax(x, zscore = FALSE, minmax = TRUE, verbose = FALSE)
   X <- centered$centerX
   gamma_start <- 1 / ncol(X)
   wgt <- if (length(unique(table(y))) != 1L) (length(y) / table(y)) else (unique(table(y)) / table(y))

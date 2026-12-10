@@ -97,14 +97,25 @@ Update log
         - rbioClass_plsda_roc_auc() plot.lineSize argument added
         - Print function for relevant functions to accommodate the new plsr functions
         - A bug fixed for rbioClass_plsda_perm() where the intercept term wasn't excluded
+        - rbioClass_plsda(), rbioReg_plsr() migrated to the zscore_minmax() transform: new zscore (default TRUE) and minmax (default FALSE) arguments replace the deprecated scale argument (kept as a backward-compatible alias); the stored model$centerX is now a zscore_minmax result (with a legacy scale field), and the new-data re-application in rbioClass_plsda_predict()/rbioClass_plsda_roc_auc() honors the min-max bounds via .apply_zscore_minmax(). minmax = TRUE requires validation = "none" (pls::mvrCv can only fit per-segment center + z-score, so min-max validation CV is unsupported and now raises an informative error). A latent bug in rbioClass_plsda_predict() was fixed: its input check referenced an undefined variable x, erroring on every call
+
+      - Update to rRF-FS and CV-rRF-FS-SVM function(s)
+        - A bug fixed for the sampleIds validation of rbioClass_svm_ncv_fs_v3() where the class label conflict check ran unconditionally: for a continuous (regression) y, repeated rows of one subject legitimately differ (within-subject variation), so every group-aware regression run aborted with "Samples with the same sample ID have different class labels" before the regression fold-assignment branch (.assign_group_folds_simple(), folds balanced by group-mean y) could run. The check now runs for model_type == "classification" only, mirroring the gated checks in rbioClass_svm() and the ncv_fs/v2 wrappers
+        - New on_fold_error argument for rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() (options "abort" (default, the previous fail-fast behavior), "skip" and "collect") controlling how outer-fold failures that escape the internal rRF-FS fallback are handled: "skip" runs all folds, records the failures in the new "fold_errors"/"n_folds_completed" items of the "rbiosvm_nestedcv" object, and computes all metrics over the surviving folds only (sd/sem denominators, fs.count.cutoff clamping and a final warning reflect the dropped folds; the print method reports them); "collect" runs all folds and then stops with one aggregated error message listing every fold failure; any run where every fold failed stops with an aggregated message. On the parallel (%dopar%) path a failing fold cannot fail fast in "skip"/"collect" mode
+        - A bug fixed for rbioClass_svm_ncv_fs_v3() where the test fold was re-transformed with the full training-fold transform parameters instead of the parameters restricted to the selected features: whenever the feature selection kept fewer columns than the transform was fitted on, the per-column statistics were recycled positionally and the test fold received the wrong features' mean/SD (and min/max) while the model was trained on correctly-transformed data. The re-application now uses .subset_zscore_minmax(), matching rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v2(); per-fold test metrics and downstream AUC/regression metrics computed from v3 objects change accordingly
 
       - Update to the PCA function(s)
         - rbioFS_PCA() updated with S3 print method
         - rbioFS_PCA() updated with 3D score plots
         - rbioFS_PCA_app() updated with 3D score plots
         - When set, rbioFS_PCA() also displays loadingplot when using more than 2 PCs
-    
-    (ADDED)
+
+      - Other updates
+        - Regression test added for the group-aware nested CV with a continuous y (test-rbioClass_svm_ncv_fs_v3_reg_group.R: within-group-variance regression + sampleIds completes with group-consistent folds and finite per-fold RMSE; the classification label-conflict stop still fires)
+        - Regression test added for the on_fold_error contract of rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() (test-rbioClass_svm_ncv_fs_fold_error.R: abort/default, skip partial result with recorded fold errors and surviving-fold-only metrics, collect aggregated stop, all-folds-fail stop, skip-mode happy path, parallel skip path, regression metric aggregation)
+        - Regression test added for the v3 test-fold transform restricted to the selected features (test-rbioClass_svm_cv_transform.R: T1e z-score and T1f min-max, numeric gate against a manual fit -> subset -> apply reference, with non-vacuity and discriminability assertions)
+
+    0.8.3 (December.3.2026)
       - New rRF-FS and CV-rRF-FS-SVM function(s)
         - rbioClass_svm_ncv_fs_v3() added to acommodate samples with same sample IDs to be kept together in the same fold during cross-validation
         - rbioClass_svm_ncv_fs_v3() updated with more clearer messaging
@@ -112,7 +123,7 @@ Update log
       - New Util function(s)
         - Two helper functions ".assign_group_folds_stratified()" and ".assign_group_folds_simple()" added to support rbioClass_svm_ncv_fs_v3()
         - New zscore_minmax() function to replace the center_scale() function, with zscore and min-max transformations, more accurate documentation and better performance
-        - New ".subset_zcore_minmax()" helper function added to restrict a fitted zcore_minmax() transform to a subset of columns, so the CV wrappers can re-apply the training-fold transform on the feature selection subset
+        - New ".subset_zscore_minmax()" helper function added to restrict a fitted zscore_minmax() transform to a subset of columns, so the CV wrappers can re-apply the training-fold transform on the feature selection subset
 
       - Update to SVM and SVM assessment functions(s)
         - rbioClass_svm() updated with new zscore_minmax() function for data transformation, replacing the old center_scale() function, while ensure compatibility. The new transformation options (zscore and minmax) are properly integrated into the function, and documentation updated accordingly.
@@ -153,7 +164,6 @@ Update log
           - "rbiosvm_nestedcv" class updated with "sampleIds" and "sampleIdToFold" items for v1, v2, and v3 of rbioClass_svm_ncv_fs() functions
         - A bug fixed for rbioClass_svm_cv(), rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where the z-score/min-max transform was fitted twice (once in the CV wrapper and again inside rbioClass_svm()): the transform is now fitted once on the outer-fold training rows, the inner model is trained on the already-transformed data (center.scale = FALSE), and the test fold is re-applied with the training-fold parameters
         - sampleIds validation and messaging added to rbioClass_svm_cv(), rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v2(): length check, class label conflict check for classification modelling, and a warning that the outer CV folds are row-level (use rbioClass_svm_ncv_fs_v3() for group-aware outer folds); the input sampleIds is now stored in the "rbiosvm_nestedcv" object for rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v2() (rbioClass_svm_cv() does not store it)
-        - A bug fixed for the sampleIds validation of rbioClass_svm_ncv_fs_v3() where the class label conflict check ran unconditionally: for a continuous (regression) y, repeated rows of one subject legitimately differ (within-subject variation), so every group-aware regression run aborted with "Samples with the same sample ID have different class labels" before the regression fold-assignment branch (.assign_group_folds_simple(), folds balanced by group-mean y) could run. The check now runs for model_type == "classification" only, mirroring the gated checks in rbioClass_svm() and the ncv_fs/v2 wrappers
         - A bug fixed for rbioClass_svm_cv(), rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where the "best" RMSE summary item was stored as the accuracy summary for regression modelling
         - Univariate FS path updated for rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3():
           - Per-fold uni.sig.fs is now stored (previously the full nested CV list was referenced)
@@ -163,8 +173,6 @@ Update log
          - A bug fixed for the in-fold univariate feature selection of rbioClass_svm_ncv_fs(), rbioClass_svm_ncv_fs_v2() and rbioClass_svm_ncv_fs_v3() where, when exactly one feature passed the FDR screen, the selection (P.Value < pcutoff) excluded that feature itself (pcutoff equals its own raw P) and the fold stopped with "No statistically significant features found" even though a significant feature existed: the selection now uses P.Value <= pcutoff
          - rbioFS_rf_initialFS() and rbioFS_rf_SFS() now return early with all features kept when the input has fewer than 3 features, instead of letting randomForest hit a C-level error at p = 2 (mtry = 1) that the CV wrappers had to catch and recover from
          - A bug fixed for the outer feature selection loop of rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() where a failing fold k only surfaced after the remaining folds had already run (deferred error propagation): the loop is now sequential and aborts at the failing fold
-         - New on_fold_error argument for rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() (options "abort" (default, the previous fail-fast behavior), "skip" and "collect") controlling how outer-fold failures that escape the internal rRF-FS fallback are handled: "skip" runs all folds, records the failures in the new "fold_errors"/"n_folds_completed" items of the "rbiosvm_nestedcv" object, and computes all metrics over the surviving folds only (sd/sem denominators, fs.count.cutoff clamping and a final warning reflect the dropped folds; the print method reports them); "collect" runs all folds and then stops with one aggregated error message listing every fold failure; any run where every fold failed stops with an aggregated message. On the parallel (%dopar%) path a failing fold cannot fail fast in "skip"/"collect" mode
-         - A bug fixed for rbioClass_svm_ncv_fs_v3() where the test fold was re-transformed with the full training-fold transform parameters instead of the parameters restricted to the selected features: whenever the feature selection kept fewer columns than the transform was fitted on, the per-column statistics were recycled positionally and the test fold received the wrong features' mean/SD (and min/max) while the model was trained on correctly-transformed data. The re-application now uses .subset_zcore_minmax(), matching rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v2(); per-fold test metrics and downstream AUC/regression metrics computed from v3 objects change accordingly
 
       - Update to PCA function(s)
         - rbioFS_PCA() now exports a "rbiofs_pca" class object
@@ -184,9 +192,6 @@ Update log
         - README.md updated with installation via the pak package
         - testthat (>= 3.0.0) added to Suggests: (test-only dependency)
          - Regression test added for the in-fold univariate pcutoff edge and the fewer-than-3-features RF guard (test-rbioClass_svm_ncv_fs_uni_pcutoff.R)
-         - Regression test added for the group-aware nested CV with a continuous y (test-rbioClass_svm_ncv_fs_v3_reg_group.R: within-group-variance regression + sampleIds completes with group-consistent folds and finite per-fold RMSE; the classification label-conflict stop still fires)
-         - Regression test added for the on_fold_error contract of rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() (test-rbioClass_svm_ncv_fs_fold_error.R: abort/default, skip partial result with recorded fold errors and surviving-fold-only metrics, collect aggregated stop, all-folds-fail stop, skip-mode happy path, parallel skip path, regression metric aggregation)
-         - Regression test added for the v3 test-fold transform restricted to the selected features (test-rbioClass_svm_cv_transform.R: T1e z-score and T1f min-max, numeric gate against a manual fit -> subset -> apply reference, with non-vacuity and discriminability assertions)
         - man/ and NAMESPACE regenerated with roxygen2 after the roxygen comment fixes above (documentation-only changes)
 
 

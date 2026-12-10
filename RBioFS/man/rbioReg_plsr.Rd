@@ -9,6 +9,8 @@ rbioReg_plsr(
   y,
   method = "simpls",
   scale = TRUE,
+  zscore = TRUE,
+  minmax = FALSE,
   validation = c("none", "CV", "LOO"),
   segments = 10,
   segments.type = "random",
@@ -25,7 +27,15 @@ rbioReg_plsr(
 \item{method}{PLSR modelling method. Four PLSR algorithms are available: the kernel algorithm ("kernelpls"), the wide kernel algorithm ("widekernelpls"),
 SIMPLS ("simpls") and the classical orthogonal scores algorithm (also known as NIPALS) ("oscorespls"). Default is the popular \code{"simpls"}.}
 
-\item{scale}{Logical, whether to scale the data or not. Default is \code{TRUE}.}
+\item{scale}{\code{Deprecated.} Legacy alias of \code{zscore}. Use \code{zscore} instead.
+Kept for backward compatibility; if both \code{zscore} and \code{scale} are
+supplied and differ, a warning is issued and \code{zscore} wins.}
+
+\item{zscore}{Logical, whether to apply z-score standardization. Default is \code{TRUE}.}
+
+\item{minmax}{Logical, whether to apply min-max normalization (after z-score, per
+\code{\link{zscore_minmax}}). Only supported with \code{validation = "none"}
+(see Details). Default is \code{FALSE}.}
 
 \item{validation}{Cross validation methods. Options are "none", "CV" (fold), "LOO" (leave-one-out). Default is \code{"CV"}.}
 
@@ -44,7 +54,11 @@ Returns a PLS-DA model object, with classes "mvr" and "rbiomvr".
 
        Additional items for \code{rbiomvr} object to \code{mvr} object from pls package:
 
-       \code{centerX}: centered X data if applicable, with scale option.
+       \code{centerX}: a \code{\link{zscore_minmax}} result: whole-dataset
+       transform (z-score and/or min-max) of the model-fit data, with fields
+       \code{centerX}, \code{zscore}, \code{meanX}, \code{columnSD}, \code{minmax},
+       \code{colMin}, \code{colMax}, \code{n.na}, plus a legacy \code{scale}
+       field equal to \code{zscore} for backward compatibility.
 
        \code{dummy_y}: NULL
 
@@ -62,10 +76,18 @@ Returns a PLS-DA model object, with classes "mvr" and "rbiomvr".
 PLS regression modelling
 }
 \details{
-The center and scale processes are handled by \code{\link{center_scale}} function.
-         Therefore, the \code{center} and \code{scale} arguments \code{pls::mvr} are set to \code{FALSE}.
+The whole-dataset transform (z-score and/or min-max) is handled by the
+         \code{\link{zscore_minmax}} function. The full model is fit on the
+         whole-dataset transformed \code{x}. The validation CV ("CV"/"LOO") uses
+         center and z-score fit per segment on the segment's training rows only
+         (leak-free): \code{x} is centered before \code{pls::plsr} and \code{plsr}
+         is called with \code{center = TRUE} and \code{scale = <zscore>}.
 
-         The function always centers the data.
+         Limitation: \code{minmax = TRUE} requires \code{validation = "none"}.
+         \code{pls::mvrCv} can only fit per-segment center + z-score, so
+         min-max validation CV is unsupported; use \code{validation = "none"}
+         (all rows are the model's own training data, so a whole-dataset
+         fit is leak-free by construction).
 
 The data is always centered prior to modelling, i.e. \code{x - col.mean}. Thus no "center = TRUE/FALSE" option is provided.
 
