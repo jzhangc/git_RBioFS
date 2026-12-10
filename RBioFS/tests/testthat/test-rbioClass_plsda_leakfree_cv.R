@@ -1,5 +1,8 @@
 # Targeted tests for the 2026-12-09 leak-free validation CV fix in
-# rbioClass_plsda / rbioReg_plsr (RBioFS 0.8.5-20261209).
+# rbioClass_plsda / rbioReg_plsr (RBioFS 0.8.4-20261209).
+#
+# NOTE: version labels are historical annotations; the nightly branch stays
+# on 0.8.4-<YYYYMMDD> (0.8.x minor bumps are reserved for master/beta releases).
 #
 # Fix summary: X is now centered ONLY before pls::plsr, and plsr is called
 # with scale = <scale>, center = TRUE, so pls::mvrCv fits the per-segment

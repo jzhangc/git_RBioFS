@@ -1,6 +1,9 @@
 # Tests for the 2026-12-10 PLS-DA/PLSR zscore_minmax migration (RBioFS
-# 0.8.6, Phase A). Design doc:
+# 0.8.4-20261210, Phase A). Design doc:
 # git_nmt_commandline/docs/session_20261210_pls_zscore_minmax_plan_and_zcore_typo_rename.md (Part 2).
+#
+# NOTE: version labels are historical annotations; the nightly branch stays
+# on 0.8.4-<YYYYMMDD> (0.8.x minor bumps are reserved for master/beta releases).
 #
 # Gates:
 #   P1 default-path artifact equality (vs explicit zscore = TRUE and the

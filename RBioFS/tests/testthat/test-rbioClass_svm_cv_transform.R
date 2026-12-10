@@ -21,7 +21,10 @@
 #       to the fold's selected features (.subset_zscore_minmax), mirroring
 #       base/v2; the old code passed the FULL params, so sweep() recycled the
 #       per-column statistics positionally whenever the screen subsetted
-#       (0.8.5-20261207 correctness fix).
+#       (0.8.4-20261208 correctness fix; found 2026-12-07).
+#
+# NOTE: version labels are historical annotations; the nightly branch stays
+# on 0.8.4-<YYYYMMDD> (0.8.x minor bumps are reserved for master/beta releases).
 #  (T6) performance sanity: zscore_minmax is not slower than base::scale
 #       (it is built on compiled matrixStats + sweep).
 
