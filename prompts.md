@@ -169,6 +169,17 @@ Assess if the fix (i.e. detailed instruction, or prompt) is feasible to implemen
 **session summary rename:**
 Rename all the session summary files under docs/ to follow the naming convention: docs/session_<YYYYMMDD>_<topic>.md. For example, docs/session_20260825_e1071mc-migration.md. 
 
+**pak installation not working:**
+Assess and fix the following error, when trying to install RBioFS package using pak package. 
+~~~~~~~~~
+Error: 
+! error in pak subprocess
+Caused by error: 
+! Could not solve package dependencies:
+* github::jzhangc/git_RBioFS/RBioFS@nightly: Can't install dependency jzhangc/e1071mc (>= 1.7-18)
+~~~~~~~~~
+Once done, export a session summary under /docs and, if needed, update AGENTS.md accordingly.
+
 ## version bumps
 
 **bump version to 0.8.3-20261126:**
