@@ -3,7 +3,6 @@ data
 results
 .vscode
 log
-*session_*
 
 # History files
 .Rhistory
