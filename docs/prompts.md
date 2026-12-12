@@ -1,5 +1,15 @@
 # prompt for RBioFS dev
 
+## dev environment setup
+
+**docs:**
+
+- under doc/, create a sessions/ folder to store session notes and summaries
+- move all the session summaries and notes from the root directory to doc/sessions/ folder
+- rename the sessoin summary files with the following format: `session-YYYYMMDD-topics.md` where `YYYYMMDD` is the date of the session, and topics is a underscore-separated list of the main topics discussed.
+- Update AGENTS.md to reflect these changes
+- Commit and push the changes to the nightly branch
+
 ## rbioClass_svm updates
 
 **e1071mc dependency:**
