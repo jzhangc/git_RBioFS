@@ -190,6 +190,11 @@ Caused by error:
 ~~~~~~~~~
 Once done, export a session summary under /docs and, if needed, update AGENTS.md accordingly.
 
+**misc fix for rbioReg_plsr() and version bump:**
+
+The package fixed according to this: /Users/jingzhang/Documents/git_repo/git_nmt_commandline/docs/sessions/session-20261213-perm_method_verbose_fix_implementation.md. Please check if the fix is correct and thoroughly test the rbioReg_plsr() function. If any issues are found, please fix them and update the documentation accordingly. If all good, update README.md, bump version to 0.8.4-20261213, commit and push to the nightly branch. Finally, export a session summary under /docs and update AGENTS.md accordingly.
+
+
 ## version bumps
 
 **bump version to 0.8.3-20261126:**

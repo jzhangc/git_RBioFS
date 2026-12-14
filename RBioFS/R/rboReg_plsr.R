@@ -433,6 +433,12 @@ rbioReg_plsr_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
   }
   if (object$model.type != "regression") stop("object needs to have model.type = \"regression\"")
 
+  ## regression perm implements label permutation only (cf. rbioClass_svm_perm
+  ## rejecting perm.method = "by_feature_per_y" for regression); bind the
+  ## method name locally so the verbose message and the output object below
+  ## share one source of truth
+  perm.method <- "by_y"
+
   ## calcuate RMSEP and construct original RMSEP data frame
   rmsep <- pls::RMSEP(object)
   rmsep_dfm <- foreach(i = 1:dim(rmsep$val)[2], .combine = "rbind") %do% {
@@ -522,7 +528,7 @@ rbioReg_plsr_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
   perm_stats <- rbind(data.frame(nperm = rep(0, times = nrow(rmsep_dfm)), comparison = rmsep_dfm$comparison, RMSEP = rmsep_dfm$RMSEP, row.names = NULL),
                       data.frame(nperm = perm_tot_rmsep_dfm$nperm, comparison = perm_tot_rmsep_dfm$comparison, RMSEP = perm_tot_rmsep_dfm$RMSEP, row.names = NULL))
 
-  out <- list(perm.method = "by_y", nperm = nperm, perm.stats = "RMSEP", adjCV = adjCV,
+  out <- list(perm.method = perm.method, nperm = nperm, perm.stats = "RMSEP", adjCV = adjCV,
               p.value.summary = perm_results_p_val, perm.results =  perm_stats, model.type = object$model.type)
 
   class(out) <- "rbiomvr_perm"
@@ -547,11 +553,11 @@ rbioReg_plsr_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
 #' @param object A \code{mvr} or \code{rbiomvr} object. Make sure the model is built using \code{"oscorespls"} method.
 #' @param vip.alpha Alpha value (threshold) for VIP values. Any VIP above this is considered important. Defaults is \code{1}.
 #' @param comps Integer vector. Components to plot. The index of the components are integers. The vector length should be between 1 and the total number of components, inclusive. Default is \code{c(1, 2)}.
-#' @param bootstrap If to use boostrap for VIP calculation, so that standard deviation on VIP can be estimated. Default is \code{TRUE}.
-#' @param boot.n Set only when \code{boostrap = TRUE}, numbers of iterations for boostrap. Default is \code{50}.
-#' @param boot.parallelComputing Set only when \code{boostrap = TRUE}, if to use parallel computing for bootstrap process. Default is \code{TRUE}.
-#' @param boot.n_cores Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.
-#' @param boot.clusterType Set only when \code{boostrap = TRUE} and \code{boot.parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.
+#' @param bootstrap If to use bootstrap for VIP calculation, so that standard deviation on VIP can be estimated. Default is \code{TRUE}.
+#' @param boot.n Set only when \code{bootstrap = TRUE}, number of iterations for bootstrap. Default is \code{50}.
+#' @param boot.parallelComputing Set only when \code{bootstrap = TRUE}, if to use parallel computing for bootstrap process. Default is \code{TRUE}.
+#' @param boot.n_cores Only set when \code{boot.parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.
+#' @param boot.clusterType Set only when \code{bootstrap = TRUE} and \code{boot.parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.
 #' @param plot If to generate a plot. Default is \code{TRUE}.
 #' @param ... Additional arguments to \code{\link{rbioFS_plsda_vip_plot}}.
 #' @param verbose Whether to display messages. Default is \code{TRUE}. This will not affect error or warning messages.
@@ -583,7 +589,7 @@ rbioReg_plsr_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
 #' @importFrom parallel detectCores makeCluster stopCluster
 #' @examples
 #' \dontrun{
-#' rbioReg_plsr_vip(object = new_model_optm, boostrap = TRUE, boot.m = 50,
+#' rbioReg_plsr_vip(object = new_model_optm, bootstrap = TRUE, boot.n = 50,
 #'                  vip.alpha = 0.8,
 #'                  plot = TRUE, plot.title = TRUE, plot.titleSize = 10,
 #'                  plot.sig.line = TRUE,
@@ -606,7 +612,7 @@ rbioReg_plsr_vip <- function(object, vip.alpha = 1, comps = c(1, 2),
   ## argument check
   if (!any(class(object) %in% c("rbiomvr", "mvr"))) stop("object needs to be either a \"rbiomvr\" or \"mvr\" class.")
   if (object$model.type != "regression") stop("object needs to have model.type = \"regression\"")
-  if (object$method != "oscorespls") stop("Object needs to fit using oscorespls (i.e. NIPALS) algorithm. Please re-fit using rbioClass_plsda with method = \"oscorespls\".") # only oscorespls algorithm is applicable to VIP
+  if (object$method != "oscorespls") stop("Object needs to fit using oscorespls (i.e. NIPALS) algorithm. Please re-fit using rbioReg_plsr with method = \"oscorespls\".") # only oscorespls algorithm is applicable to VIP
   if (length(comps) > object$ncomp)stop("comps length exceeded the maximum comp length.")
   if (!all(comps %in% seq(object$ncomp)))stop("comps contain non-existant comp.")
   if (bootstrap & (boot.n < 2 | boot.n %% 1 != 0)) stop("when boostrap = TRUE, boot.n needs to be an integer greater than 1.")
@@ -689,7 +695,10 @@ rbioReg_plsr_vip <- function(object, vip.alpha = 1, comps = c(1, 2),
       names(group.comp.list) <- paste0("comp ", comps)
       group.comp.list
     }
-    names(group.comp.boot.vip_list) <- levels(object$inputY)
+    # regression y is numeric (levels() = NULL); name the single response group
+    # "Y" to mirror the non-bootstrap path below
+    y_group_names <- if (is.factor(object$inputY)) levels(object$inputY) else "Y"
+    names(group.comp.boot.vip_list) <- y_group_names
 
     # plot list
     boot.vip.plt_dat_list <- vector(mode = "list", length = 1)
@@ -713,7 +722,7 @@ rbioReg_plsr_vip <- function(object, vip.alpha = 1, comps = c(1, 2),
       names(boot.plt_list.comp) <- paste0("comp ", comps)
       boot.plt_list.comp
     }
-    names(boot.vip.plt_dat_list) <- levels(object$inputY)
+    names(boot.vip.plt_dat_list) <- y_group_names
     vip_list <- boot.vip.plt_dat_list
   } else {  # non bootstrap VIP process
     # message
@@ -786,6 +795,6 @@ rbioReg_plsr_vip <- function(object, vip.alpha = 1, comps = c(1, 2),
   if (plot){
     # message
     if (verbose) cat("\n")
-    RBioFS::rbioReg_plsr_vip_plot(vip_obj = out, ...)
+    RBioFS::rbioFS_plsda_vip_plot(vip_obj = out, ...)  # shared plot fn; its @details states it applies to model.type = "regression"
   }
 }

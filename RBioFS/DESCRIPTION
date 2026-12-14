@@ -1,7 +1,7 @@
 Package: RBioFS
 Type: Package
 Title: A easy-to-use yet comprehensive wrapper for implementing recursive random forest-based feature selection (RF-FS) and machine learning classification workflow for biological and biomedical research.
-Version: 0.8.4-20261210
+Version: 0.8.4-20261213
 Author: Jing Zhang
 Maintainer: Jing Zhang <jzhangcad@gmail.com>
 Description: RBioFS features random forest-based feature selection (RF-FS) workflow for non-bioinformatician users to implement such feature into their projects.
@@ -28,4 +28,4 @@ Remotes:
     RBioplot=jzhangc/git_R_STATS_KBS/package/rbioplot,
     jzhangc/e1071mc,
     mltools=github::ben519/mltools
-Config/roxygen2/version: 8.1.1
+Config/roxygen2/version: 8.1.2

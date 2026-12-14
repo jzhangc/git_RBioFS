@@ -25,15 +25,15 @@ rbioReg_plsr_vip(
 
 \item{comps}{Integer vector. Components to plot. The index of the components are integers. The vector length should be between 1 and the total number of components, inclusive. Default is \code{c(1, 2)}.}
 
-\item{bootstrap}{If to use boostrap for VIP calculation, so that standard deviation on VIP can be estimated. Default is \code{TRUE}.}
+\item{bootstrap}{If to use bootstrap for VIP calculation, so that standard deviation on VIP can be estimated. Default is \code{TRUE}.}
 
-\item{boot.n}{Set only when \code{boostrap = TRUE}, numbers of iterations for boostrap. Default is \code{50}.}
+\item{boot.n}{Set only when \code{bootstrap = TRUE}, number of iterations for bootstrap. Default is \code{50}.}
 
-\item{boot.parallelComputing}{Set only when \code{boostrap = TRUE}, if to use parallel computing for bootstrap process. Default is \code{TRUE}.}
+\item{boot.parallelComputing}{Set only when \code{bootstrap = TRUE}, if to use parallel computing for bootstrap process. Default is \code{TRUE}.}
 
-\item{boot.n_cores}{Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.}
+\item{boot.n_cores}{Only set when \code{boot.parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.}
 
-\item{boot.clusterType}{Set only when \code{boostrap = TRUE} and \code{boot.parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.}
+\item{boot.clusterType}{Set only when \code{bootstrap = TRUE} and \code{boot.parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.}
 
 \item{plot}{If to generate a plot. Default is \code{TRUE}.}
 
@@ -72,7 +72,7 @@ The \code{vip.alpha} of 1 is the most commonly accepted value. However it is als
 }
 \examples{
 \dontrun{
-rbioReg_plsr_vip(object = new_model_optm, boostrap = TRUE, boot.m = 50,
+rbioReg_plsr_vip(object = new_model_optm, bootstrap = TRUE, boot.n = 50,
                  vip.alpha = 0.8,
                  plot = TRUE, plot.title = TRUE, plot.titleSize = 10,
                  plot.sig.line = TRUE,

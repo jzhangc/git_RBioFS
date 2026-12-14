@@ -86,7 +86,7 @@ Update log
         - rbioReg_plsr_predict() function added for PLS regression analysis
         - All relevant classification only functions now only accepts "rbiomvr" object with model.type = "classification"
         - A bug fixed for rbioReg_plsr_perm() where the intercept term wasn't excluded
-      
+
       - Update to SVM function(s)
         - rbioClass_svm_perm() plot output file name fixed
 
@@ -107,6 +107,12 @@ Update log
     (ADDED)
       - Update to PLS-DA function(s)
         - rbioClass_plsda(), rbioReg_plsr() migrated to the zscore_minmax() transform: new zscore (default TRUE) and minmax (default FALSE) arguments replace the deprecated scale argument (kept as a backward-compatible alias); the stored model$centerX is now a zscore_minmax result (with a legacy scale field), and the new-data re-application in rbioClass_plsda_predict()/rbioClass_plsda_roc_auc() honors the min-max bounds via .apply_zscore_minmax(). minmax = TRUE requires validation = "none" (pls::mvrCv can only fit per-segment center + z-score, so min-max validation CV is unsupported and now raises an informative error). A latent bug in rbioClass_plsda_predict() was fixed: its input check referenced an undefined variable x, erroring on every call
+
+      - Update to PLS function(s)
+        - A bug fixed for rbioReg_plsr_perm() where the verbose progress messages (verbose = TRUE, the default) failed with "object 'perm.method' not found": the method name was referenced in the progress message and the output object but never bound anywhere in the function; "by_y" (label permutation, the only method implemented for regression) is now bound locally as the single source of truth for both
+        - A bug fixed for rbioReg_plsr_vip() where the default plot = TRUE path errored with "'rbioReg_plsr_vip_plot' is not an exported object from 'namespace:RBioFS'": the plot call referenced a function that has never existed in the package and now targets rbioFS_plsda_vip_plot(), the shared classification plot function that has always documented support for model.type = "regression"
+          - The bootstrap VIP path also named its response group with levels(object$inputY), which is NULL for a numeric (regression) y, leaving plot artifacts unnamed ("model..comp 1.vip.pdf"); the regression response is now named "Y", mirroring the non-bootstrap path
+          - The oscorespls requirement error message now names rbioReg_plsr() instead of the classification rbioClass_plsda()
 
       - Update to rRF-FS and CV-rRF-FS-SVM function(s)
         - New on_fold_error argument for rbioClass_svm_ncv_fs() and rbioClass_svm_ncv_fs_v3() (options "abort" (default, the previous fail-fast behavior), "skip" and "collect") controlling how outer-fold failures that escape the internal rRF-FS fallback are handled: "skip" runs all folds, records the failures in the new "fold_errors"/"n_folds_completed" items of the "rbiosvm_nestedcv" object, and computes all metrics over the surviving folds only (sd/sem denominators, fs.count.cutoff clamping and a final warning reflect the dropped folds; the print method reports them); "collect" runs all folds and then stops with one aggregated error message listing every fold failure; any run where every fold failed stops with an aggregated message. On the parallel (%dopar%) path a failing fold cannot fail fast in "skip"/"collect" mode
