@@ -740,7 +740,9 @@ print.rbiomvr_ncomp_select <- function(x, ...){
 #'
 #'          Usually, we use the optimized PLS-DA model for \code{object}, which can be obtained from functions \code{\link{rbioClass_plsda}} and \code{\link{rbioClass_plsda_ncomp_select}}.
 #'
-#'          Data for permutation are object$inputX (raw X); each refit applies the same whole-dataset transform as the original full model.
+#'          Data for permutation are object$inputX (raw X); each refit applies the same whole-dataset transform and the same PLS \code{method} as the original full model.
+#'
+#'          Objects saved by pre-fix RBioFS builds (before 20261209) have a validation CV that used a whole-dataset z-score (leaky). For such objects (detected via a missing \code{object$centerX$zscore} field), the permutation test compares the original RMSEP from the leaky protocol against a null generated with the current per-segment protocol, so the p-value is not interpretable; a warning is issued and the model should be retrained with the current package.
 #'
 #'          Permutation methods are according to:
 #'
@@ -782,6 +784,13 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
   }
   if (object$model.type != "classification") stop("object needs to have model.type = \"classification\"")
 
+  ## legacy-object guard: pre-fix RBioFS builds (<= 0.8.4-20261208) stored
+  ## centerX without the zscore/minmax fields, so a NULL centerX$zscore marks
+  ## an object whose validation CV used the whole-dataset (leaky) z-score.
+  ## Warn once per call (covers both perm.methods); do not stop.
+  if (is.null(object$centerX$zscore))
+    warning("object was created by a pre-fix RBioFS build (< 20261209) whose validation CV used a whole-dataset z-score (leaky). The permutation refits here use the current per-segment protocol, so the original-vs-null comparison mixes protocols and the p-value is not interpretable. Please retrain the model with the current package.")
+
   ## calcuate RMSEP and construct original RMSEP data frame
   rmsep <- pls::RMSEP(object)
   rmsep_dfm <- foreach(i = 1:dim(rmsep$val)[2], .combine = "rbind") %do% {
@@ -801,13 +810,13 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
     set.seed(i)
     perm_y <- object$inputY[sample(1:length(object$inputY))]  # sample label permutation
     perm_model <- rbioClass_plsda(x = object$inputX, y = factor(perm_y, levels = unique(perm_y)),
-                                  ncomp = ncomp,
+                                  ncomp = ncomp, method = object$method,
                                   zscore = if (is.null(object$centerX$zscore)) object$centerX$scale else object$centerX$zscore,
                                   minmax = isTRUE(object$centerX$minmax),
                                   validation = object$validation_method,
                                   segments = length(object$validation$segments),
                                   segments.type = object$validation_segments_type,
-                                  verbose = FALSE)  # permutated data modelling; the package applies the same whole-dataset transform as the original full fit
+                                  verbose = FALSE)  # permutated data modelling; the package applies the same whole-dataset transform and the same PLS method as the original full fit
     perm_rmsep <- pls::RMSEP(perm_model)  # permutation model RMSEP
 
     perm_rmsep_dfm <- foreach(j = 1:dim(perm_rmsep$val)[2], .combine = "rbind") %do% {
@@ -837,13 +846,13 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
     }
 
     perm_model <- rbioClass_plsda(x = perm_x, y = object$inputY,
-                                  ncomp = ncomp,
+                                  ncomp = ncomp, method = object$method,
                                   zscore = if (is.null(object$centerX$zscore)) object$centerX$scale else object$centerX$zscore,
                                   minmax = isTRUE(object$centerX$minmax),
                                   validation = object$validation_method,
                                   segments = length(object$validation$segments),
                                   segments.type = object$validation_segments_type,
-                                  verbose = FALSE)  # permutated data modelling; the package applies the same whole-dataset transform as the original full fit
+                                  verbose = FALSE)  # permutated data modelling; the package applies the same whole-dataset transform and the same PLS method as the original full fit
     perm_rmsep <- pls::RMSEP(perm_model)  # permutation model RMSEP
 
     perm_rmsep_dfm <- foreach(j = 1:dim(perm_rmsep$val)[2], .combine = "rbind") %do% {

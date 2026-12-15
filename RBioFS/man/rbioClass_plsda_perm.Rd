@@ -68,7 +68,9 @@ The function uses RMSEP as the stats for comparing original model with permutati
 
          Usually, we use the optimized PLS-DA model for \code{object}, which can be obtained from functions \code{\link{rbioClass_plsda}} and \code{\link{rbioClass_plsda_ncomp_select}}.
 
-         Data for permutation are object$inputX (raw X); each refit applies the same whole-dataset transform as the original full model.
+         Data for permutation are object$inputX (raw X); each refit applies the same whole-dataset transform and the same PLS \code{method} as the original full model.
+
+         Objects saved by pre-fix RBioFS builds (before 20261209) have a validation CV that used a whole-dataset z-score (leaky). For such objects (detected via a missing \code{object$centerX$zscore} field), the permutation test compares the original RMSEP from the leaky protocol against a null generated with the current per-segment protocol, so the p-value is not interpretable; a warning is issued and the model should be retrained with the current package.
 
          Permutation methods are according to:
 
