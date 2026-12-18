@@ -121,6 +121,7 @@ test_that("T2 by_y with repeated IDs: subject-level perm + ids/n_cores forwarded
   expect_length(caps, 2)  # one refit per permutation
   uid <- unique(fx$ids)
   subj_lab0 <- fx$y[vapply(uid, function(id) which(fx$ids == id)[1], integer(1))]
+  perm_changes <- 0L
   for (cap in caps) {
     # D-P3: ids + stratify forwarded, n_cores forced to 2
     expect_equal(as.character(cap$sampleIds), as.character(fx$ids))
@@ -136,7 +137,11 @@ test_that("T2 by_y with repeated IDs: subject-level perm + ids/n_cores forwarded
     # ... and the subject-label multiset is preserved (valid permutation);
     # unname(): lab_per_subj carries uid names, the reference does not
     expect_equal(unname(sort(lab_per_subj)), unname(sort(as.character(subj_lab0))))
+    perm_changes <- perm_changes + sum(lab_per_subj != as.character(subj_lab0))
   }
+  # non-vacuity: the subject permutation actually reassigns labels (an
+  # identity draw would satisfy every assertion above)
+  expect_true(perm_changes > 0L)
 })
 
 test_that("T3 by_feature_per_y keeps source row order (N-PF-1)", {
@@ -151,6 +156,7 @@ test_that("T3 by_feature_per_y keeps source row order (N-PF-1)", {
                        verbose = FALSE)
   )
   expect_length(caps, 2)
+  row_changes <- 0L
   for (cap in caps) {
     px <- cap$x
     expect_equal(dim(px), dim(Xsrc))
@@ -162,7 +168,13 @@ test_that("T3 by_feature_per_y keeps source row order (N-PF-1)", {
       isTRUE(all.equal(sort(as.numeric(px[i, ])), sort(as.numeric(Xsrc[i, ])))), logical(1))
     expect_true(all(row_ok))
     expect_equal(as.character(cap$sampleIds), as.character(fx$ids))
+    # non-vacuity: at least one row must actually be reordered (a no-op
+    # column permutation would satisfy the row-multiset check above)
+    same_order <- vapply(seq_len(nrow(px)), function(i)
+      isTRUE(all.equal(as.numeric(px[i, ]), as.numeric(Xsrc[i, ]))), logical(1))
+    row_changes <- row_changes + sum(!same_order)
   }
+  expect_true(row_changes > 0L)
 
   # single-feature fixture: the column permutation is the identity, so the
   # refit x must be identical() to the source (row order + values)
@@ -191,6 +203,7 @@ test_that("T4 all-unique IDs: group path not engaged (parity gate)", {
   )
   expect_length(caps, 1)
   expect_null(caps[[1]]$sampleIds)   # no forwarding
+  expect_null(caps[[1]]$stratify)    # no forwarding (rbioClass_svm default applies)
   expect_null(caps[[1]]$n_cores)     # no forced n_cores
 })
 
@@ -250,6 +263,14 @@ test_that("T7 regression with repeated IDs: row-level perm + ids forwarded", {
     # row-level permutation: numeric y values permuted across rows
     expect_equal(sort(cap$y), sort(fx$y))
   }
+  # row-level (not subject-level): at least one refit must give the two rows
+  # of some subject different y values
+  uid_reg <- unique(fx$ids)
+  row_level <- any(vapply(caps, function(cap) {
+    any(vapply(uid_reg, function(id)
+      length(unique(as.numeric(cap$y[fx$ids == id]))) > 1L, logical(1)))
+  }, logical(1)))
+  expect_true(row_level)
 })
 
 test_that("T8 warnings: boot caveat fires; unique-ID runs are warning-free", {

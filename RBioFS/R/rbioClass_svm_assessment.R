@@ -1475,7 +1475,7 @@ rbioClass_svm_cv_roc_auc_mean <- function(object, fileprefix = NULL,
 #' the test actually evaluates if the model will produce significantly different performannce from the permutation models with the original "betweeen-features" relation (if any) disturbed.
 #' Therefore, A non-significant result (permutation p value > alpha, i.e. 0.05) means either the features are independent, or the model doesn't consider correlation between the features.
 #'
-#' Group-aware permutation: when repeated sample IDs exist (the model was fitted with \code{sampleIds}, or an explicit \code{sampleIds} vector is supplied), the permutation null is built group-aware so that it is protocol-matched with the (group-aware) original statistic. For \code{perm.method = "by_y"} on classification data, labels are permuted at the SUBJECT level: the subject-to-label mapping is permuted and all rows of a subject receive one (permuted) label, keeping the refits consistent with the ID/label-contract of \code{\link{rbioClass_svm}}. The IDs, the model's \code{stratify} flag, and \code{n_cores = 2} are forwarded into the refits (e1071mc ignores \code{sampleIds} for the final model's internal CV at \code{n_cores <= 1}, and the internal-CV accuracy IS the permuted statistic). For regression, \code{by_y} keeps row-level label permutation with forwarded IDs (no label-conflict constraint applies). Two caveats emit warnings: \code{tune.method = "boot"} cannot be group-aware (bootstrap tuning folds ignore \code{sampleIds}); and when the number of unique IDs is smaller than \code{svm.cross.k}, the group-aware internal CV is skipped (e1071mc empty-fold defect) and the null stays row-level. When all IDs are unique, the group path is not engaged and behavior is identical to the row-level protocol.
+#' Group-aware permutation: when repeated sample IDs exist (the model was fitted with \code{sampleIds}, or an explicit \code{sampleIds} vector is supplied), the permutation null is built group-aware so that it is protocol-matched with the (group-aware) original statistic. For \code{perm.method = "by_y"} on classification data, labels are permuted at the SUBJECT level: the subject-to-label mapping is permuted and all rows of a subject receive one (permuted) label, keeping the refits consistent with the ID/label-contract of \code{\link{rbioClass_svm}}. The IDs, the model's \code{stratify} flag, and \code{n_cores = 2} are forwarded into the refits (e1071mc ignores \code{sampleIds} for the final model's internal CV at \code{n_cores <= 1}, and the internal-CV accuracy IS the permuted statistic). For regression, \code{by_y} keeps row-level label permutation with forwarded IDs (no label-conflict constraint applies). Two caveats emit warnings: \code{tune.method = "boot"} cannot be group-aware (bootstrap tuning folds ignore \code{sampleIds}); and when the number of unique IDs is smaller than \code{svm.cross.k}, the group-aware internal CV of the refits is skipped (e1071mc empty-fold defect) so the permuted statistic stays row-level (the tuning folds remain group-aware). When all IDs are unique, the group path is not engaged and behavior is identical to the row-level protocol.
 #'
 #' @import ggplot2
 #' @import foreach
@@ -1525,17 +1525,23 @@ rbioClass_svm_perm <- function(object,
                   length(unique(grp_ids)) >= object$svm.cross.k
   if (grp_repeated && !grp_cross_ok)
     warning("Unique sample IDs (", length(unique(grp_ids)), ") < svm.cross.k (", object$svm.cross.k,
-            "); the group-aware internal CV is skipped (e1071mc empty-fold defect) and the permutation null stays row-level.")
+            "); the group-aware internal CV of the refits is skipped (e1071mc empty-fold defect), ",
+            "so the permuted statistic stays row-level (tuning folds remain group-aware).")
   if (grp_repeated && tolower(object$tune.method) == "boot")
     warning("tune.method = \"boot\" cannot be group-aware; bootstrap tuning folds ignore sampleIds.")
+  # D-P3: the group path is only engaged when repeated IDs exist; on the
+  # all-unique-IDs path every forwarded value stays NULL (rbioClass_svm
+  # defaults), keeping behavior byte-identical to the pre-fix refits.
   refit_sampleIds <- if (grp_repeated) grp_ids else NULL
   refit_n_cores   <- if (grp_repeated && grp_cross_ok) 2L else NULL
   # stratify: stored fidelity; missing field (pre-20261126 objects) = current default
-  refit_stratify  <- if (is.null(object$stratify)) TRUE else isTRUE(object$stratify)
+  refit_stratify  <- if (grp_repeated) {
+    if (is.null(object$stratify)) TRUE else isTRUE(object$stratify)
+  } else NULL
   # boot models store tune.cross.k = NULL; NULL would trip rbioClass_svm's
   # up-front unique-IDs < tune.cross.k check (if(logical(0))) once sampleIds
   # are forwarded, so pass 1 (bootstrap tuning ignores `cross`).
-  refit_tune_cross_k <- if (is.null(object$tune.cross.k)) 1 else object$tune.cross.k
+  refit_tune_cross_k <- if (grp_repeated && is.null(object$tune.cross.k)) 1 else object$tune.cross.k
 
   ## Perm test
   # calcuate permutation error and construct original error data frame
@@ -1811,7 +1817,8 @@ rbioClass_svm_shap_aggregated <- function(model, X, bg_X = NULL, bg_n = 200L,
   # input) is treated as unseeded; any finite number including 0 is a valid seed
   # (kernelshap does `if (!is.null(seed)) set.seed(seed)`).
   if (!is.null(randomState)) {
-    if (length(randomState) != 1L || !(is.numeric(randomState) || identical(randomState, NA)))
+    if (length(randomState) != 1L || !(is.numeric(randomState) || identical(randomState, NA)) ||
+        (is.numeric(randomState) && !is.na(randomState) && !is.finite(randomState)))
       stop("randomState must be NULL or a single number.")
     if (!is.numeric(randomState) || is.na(randomState)) randomState <- NULL
   }
@@ -1976,7 +1983,8 @@ rbioClass_svm_shap_individual <- function(model, X, bg_X, bg_n = 200L,
   # input) is treated as unseeded; any finite number including 0 is a valid seed
   # (kernelshap does `if (!is.null(seed)) set.seed(seed)`).
   if (!is.null(randomState)) {
-    if (length(randomState) != 1L || !(is.numeric(randomState) || identical(randomState, NA)))
+    if (length(randomState) != 1L || !(is.numeric(randomState) || identical(randomState, NA)) ||
+        (is.numeric(randomState) && !is.na(randomState) && !is.finite(randomState)))
       stop("randomState must be NULL or a single number.")
     if (!is.numeric(randomState) || is.na(randomState)) randomState <- NULL
   }

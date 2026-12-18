@@ -542,3 +542,53 @@ NMT repo after the package reinstall:
 | 2 perm group-awareness + N-PF-1 + N-PF-3 | `710ab5c` |
 | 3 shap seed semantics | `e1c29eb` |
 | 4 release (version, man/, README, assertion robustness, addendum) | see git log |
+| 5 code-review follow-ups (see §11.6) | see git log |
+
+### 11.6 Code-review follow-ups (post-release hardening)
+
+A code review of `710ab5c`/`e1c29eb` confirmed the core fixes (subject-level
+permutation correctness, N-PF-1 repair, N-PF-3 guard, PSOCK-export safety of
+the captured `refit_*` atomics, untouched p-value/output contracts) and raised
+the following; addressed items landed in the follow-up commit:
+
+- **Addressed — `stratify`/`tune.cross.k` passthrough now strictly gated on
+  `grp_repeated` (D-P3 no-op rule).** The first implementation forwarded
+  `stratify = isTRUE(object$stratify)` unconditionally, so a model fitted with
+  `stratify = FALSE` changed perm-refit behavior even on the all-unique-IDs
+  path (and could newly fire the small-class warning per permutation); the
+  boot `tune.cross.k = 1` substitution likewise touched unique-ID boot runs.
+  Both now forward only when repeated IDs exist; the all-unique path passes
+  `NULL` (rbioClass_svm defaults) = byte-identical to pre-fix. T4 gained a
+  `stratify` NULL assertion pinning the contract.
+- **Addressed — warning/roxygen accuracy for the `unique ids < svm.cross.k`
+  branch:** tuning folds remain group-aware there (`.svm_mc_assign_folds()`
+  runs on both e1071mc branches); only the final model's internal CV (the
+  permuted statistic) stays row-level. Warning and `@details` reworded
+  accordingly.
+- **Addressed — vacuity gates:** T2 now asserts the subject permutation
+  actually reassigns ≥1 subject label; T3 asserts ≥1 refit row is actually
+  column-reordered (the row-multiset check alone passes a no-op permutation);
+  T7 asserts ≥1 refit gives a subject's two rows different y values (the
+  value-multiset check alone also holds under a subject-level permutation).
+- **Addressed — SHAP `Inf`/`-Inf` now stops** ("randomState must be NULL or a
+  single number."), matching the roxygen's "finite" promise instead of
+  reaching `set.seed()` with an obscure error; S4 covers `Inf`.
+- **Recorded, not fixed (out of minimal scope):** (1) when unique IDs <
+  stored `tune.cross.k`, `rbioClass_svm` warns once per permutation (pre-
+  existing per-fit behavior, not hoisted into perm); (2) `NA_character_`
+  still stops (D6 semantics target `as.numeric()`-produced `NA_real_`;
+  bare/logical `NA` is tolerated); (3) id-resolution edge hardening
+  (`NROW()` for a non-matrix `centerX`, `anyNA(grp_ids)` stop,
+  `tune.method`-missing robustness) is theoretical — all fitted `rbiosvm`
+  objects carry the field; (4) nested-cluster cost when the perm loop runs
+  parallel AND the group path engages (each outer worker's refit spawns its
+  own 2-core inner cluster — correct but ~2x oversubscription; document if
+  it bites); (5) the fifth positional argument now binds `sampleIds` instead
+  of flowing into `...` → `rbioUtil_perm_plot` (D-P2-mandated placement;
+  keyword callers unaffected); (6) commits `710ab5c`/`e1c29eb` are not
+  individually `R CMD check`-clean (man/ regenerated only in the release
+  commit).
+
+Post-follow-up verification: both new test files green (perm 57 expectations,
+shap 14), full suite **FAIL 0 / WARN 16 / PASS 411** (406 + 5 new gating
+expectations), `devtools::document()` clean, reinstall clean.

@@ -103,6 +103,13 @@ test_that("S4 aggregated: garbage randomState stops informatively", {
                                   plot = FALSE, verbose = FALSE),
     regexp = "single number"
   )
+  # non-finite numeric: docs promise "finite"; Inf must stop, not reach set.seed()
+  expect_error(
+    rbioClass_svm_shap_aggregated(model = fx$m, X = Xs, bg_X = Xs, bg_n = 6L,
+                                  parallelComputing = FALSE, randomState = Inf,
+                                  plot = FALSE, verbose = FALSE),
+    regexp = "single number"
+  )
 })
 
 test_that("S5 individual: same seed semantics (D-P6 twin)", {
