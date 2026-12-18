@@ -1432,6 +1432,7 @@ rbioClass_svm_cv_roc_auc_mean <- function(object, fileprefix = NULL,
 #' @param perm.method Permutation method. Options are \code{"by_y"} and \code{"by_feature_per_y"}. Default is \code{"by_y"}. See details below.
 #' @param nperm Number of permutations to run. Default is \code{999}.
 #' @param perm.plot whether to produce a plot or not. Default is \code{TRUE}.
+#' @param sampleIds Optional sample IDs for the model's training rows (grouped/repeated-measures data). Default is \code{NULL}: the IDs stored on the model object (\code{object$sampleIds}, \code{NULL} on legacy objects) are used. Supply an explicit vector to override (e.g. for saved objects whose IDs were never stored); it must match the number of training rows. See details for the group-aware permutation protocol.
 #' @param ... Additional argument for \code{\link{rbioUtil_perm_plot}}.
 #' @param parallelComputing whether to use parallel computing or not. Default is \code{TRUE}.
 #' @param n_cores Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.
@@ -1474,6 +1475,8 @@ rbioClass_svm_cv_roc_auc_mean <- function(object, fileprefix = NULL,
 #' the test actually evaluates if the model will produce significantly different performannce from the permutation models with the original "betweeen-features" relation (if any) disturbed.
 #' Therefore, A non-significant result (permutation p value > alpha, i.e. 0.05) means either the features are independent, or the model doesn't consider correlation between the features.
 #'
+#' Group-aware permutation: when repeated sample IDs exist (the model was fitted with \code{sampleIds}, or an explicit \code{sampleIds} vector is supplied), the permutation null is built group-aware so that it is protocol-matched with the (group-aware) original statistic. For \code{perm.method = "by_y"} on classification data, labels are permuted at the SUBJECT level: the subject-to-label mapping is permuted and all rows of a subject receive one (permuted) label, keeping the refits consistent with the ID/label-contract of \code{\link{rbioClass_svm}}. The IDs, the model's \code{stratify} flag, and \code{n_cores = 2} are forwarded into the refits (e1071mc ignores \code{sampleIds} for the final model's internal CV at \code{n_cores <= 1}, and the internal-CV accuracy IS the permuted statistic). For regression, \code{by_y} keeps row-level label permutation with forwarded IDs (no label-conflict constraint applies). Two caveats emit warnings: \code{tune.method = "boot"} cannot be group-aware (bootstrap tuning folds ignore \code{sampleIds}); and when the number of unique IDs is smaller than \code{svm.cross.k}, the group-aware internal CV is skipped (e1071mc empty-fold defect) and the null stays row-level. When all IDs are unique, the group path is not engaged and behavior is identical to the row-level protocol.
+#'
 #' @import ggplot2
 #' @import foreach
 #' @import doParallel
@@ -1485,7 +1488,7 @@ rbioClass_svm_cv_roc_auc_mean <- function(object, fileprefix = NULL,
 #' @export
 rbioClass_svm_perm <- function(object,
                                perm.method = c("by_y", "by_feature_per_y"), nperm = 999,
-                               perm.plot = TRUE, ...,
+                               perm.plot = TRUE, sampleIds = NULL, ...,
                                parallelComputing = TRUE, n_cores = parallel::detectCores() - 1, clusterType = c("PSOCK", "FORK"),
                                verbose = TRUE){
   ## initiate the run time
@@ -1509,6 +1512,31 @@ rbioClass_svm_perm <- function(object,
     clusterType <- match.arg(clusterType, c("PSOCK", "FORK"))
   }
 
+  ## group-aware perm resolution (B-N5 / NMT follow-up item 1)
+  grp_ids <- if (!is.null(sampleIds)) {
+    src_n <- if (is.null(object$center.scaledX$centerX)) nrow(object$inputX) else nrow(object$center.scaledX$centerX)
+    if (length(sampleIds) != src_n)
+      stop("sampleIds must have the same length as the number of rows in the model's training data (", src_n, ").")
+    sampleIds
+  } else object$sampleIds          # NULL on legacy objects; no guard needed
+  grp_repeated <- !is.null(grp_ids) && length(unique(grp_ids)) < length(grp_ids)
+  grp_cross_ok <- !grp_repeated || is.null(object$svm.cross.k) ||
+                  object$svm.cross.k == 0 ||
+                  length(unique(grp_ids)) >= object$svm.cross.k
+  if (grp_repeated && !grp_cross_ok)
+    warning("Unique sample IDs (", length(unique(grp_ids)), ") < svm.cross.k (", object$svm.cross.k,
+            "); the group-aware internal CV is skipped (e1071mc empty-fold defect) and the permutation null stays row-level.")
+  if (grp_repeated && tolower(object$tune.method) == "boot")
+    warning("tune.method = \"boot\" cannot be group-aware; bootstrap tuning folds ignore sampleIds.")
+  refit_sampleIds <- if (grp_repeated) grp_ids else NULL
+  refit_n_cores   <- if (grp_repeated && grp_cross_ok) 2L else NULL
+  # stratify: stored fidelity; missing field (pre-20261126 objects) = current default
+  refit_stratify  <- if (is.null(object$stratify)) TRUE else isTRUE(object$stratify)
+  # boot models store tune.cross.k = NULL; NULL would trip rbioClass_svm's
+  # up-front unique-IDs < tune.cross.k check (if(logical(0))) once sampleIds
+  # are forwarded, so pass 1 (bootstrap tuning ignores `cross`).
+  refit_tune_cross_k <- if (is.null(object$tune.cross.k)) 1 else object$tune.cross.k
+
   ## Perm test
   # calcuate permutation error and construct original error data frame
   if (object$model.type == "regression"){
@@ -1522,17 +1550,31 @@ rbioClass_svm_perm <- function(object,
   # perm functions
   by_y_func <- function(i){
     set.seed(i)
-    perm_y <- object$inputY[sample(1:length(object$inputY))]  # sample label permutation
+    if (object$model.type == "classification" && grp_repeated) {
+      # subject-level label permutation (D-P1): the subject->label mapping is
+      # permuted; all rows of a subject keep one (permuted) label, so the refit
+      # satisfies rbioClass_svm's id/label-consistency contract.
+      uid <- unique(grp_ids)
+      lab_of_subject <- object$inputY[vapply(uid, function(id) which(grp_ids == id)[1], integer(1))]
+      perm_y <- object$inputY
+      perm_y[] <- lab_of_subject[match(grp_ids, uid[sample(length(uid))])]
+    } else {
+      perm_y <- object$inputY[sample(1:length(object$inputY))]  # sample label permutation
+    }
     if (is.null(object$center.scaledX$centerX)) {
       perm_model <- rbioClass_svm(x = object$inputX, y = perm_y,
                                   center.scale = FALSE, svm.cross.k = object$svm.cross.k, tune.method = object$tune.method,
-                                  tune.cross.k = object$tune.cross.k, tune.boot.n = object$tune.boot.n,
+                                  tune.cross.k = refit_tune_cross_k, tune.boot.n = object$tune.boot.n,
+                                  stratify = refit_stratify, sampleIds = refit_sampleIds,
+                                  n_cores = refit_n_cores,
                                   verbose = FALSE)  # permutated data modelling. NOTE: the x data is already scaled and centred
 
     } else {
       perm_model <- rbioClass_svm(x = object$center.scaledX$centerX, y = perm_y,
                                   center.scale = FALSE, svm.cross.k = object$svm.cross.k, tune.method = object$tune.method,
-                                  tune.cross.k = object$tune.cross.k, tune.boot.n = object$tune.boot.n,
+                                  tune.cross.k = refit_tune_cross_k, tune.boot.n = object$tune.boot.n,
+                                  stratify = refit_stratify, sampleIds = refit_sampleIds,
+                                  n_cores = refit_n_cores,
                                   verbose = FALSE)  # permutated data modelling. NOTE: the x data is already scaled and centred
     }
 
@@ -1547,26 +1589,22 @@ rbioClass_svm_perm <- function(object,
   }
   by_feature_per_y_func <- function(i){
     set.seed(i)
-    perm_x <- foreach(m = unique(levels(object$inputY)), .combine = "rbind") %do% {
-      if (is.null(object$center.scaledX$centerX)){
-        sub_dat <- object$inputX[which(object$inputY == m), ]  # subsetting the centre-scaled X by label (Y)
-      } else {
-        sub_dat <- object$center.scaledX$centerX[which(object$inputY == m), ]  # subsetting the centre-scaled X by label (Y)
-      }
-
-      sub_dat_colnames <- colnames(sub_dat)
-      perm_dat <- sub_dat[, sample(1:ncol(sub_dat))]
-      # perm_dat <- foreach(n = 1:ncol(sub_dat), .combine = "cbind") %do% {
-      #   col <- sub_dat[sample(1:nrow(sub_dat)), n, drop = FALSE]  # permutation for each feature
-      #   col
-      # }
-      colnames(perm_dat) <- sub_dat_colnames
-      perm_dat
+    # order-preserving construction (N-PF-1 / D-P5): permute columns WITHIN
+    # each class block but keep the source row order, so perm_x stays paired
+    # with object$inputY (and any forwarded sampleIds) row-by-row. The old
+    # foreach %do% rbind version returned class-block-reordered rows.
+    Xsrc <- if (is.null(object$center.scaledX$centerX)) object$inputX else object$center.scaledX$centerX
+    perm_x <- Xsrc
+    for (m in unique(levels(object$inputY))) {
+      rows <- which(object$inputY == m)
+      perm_x[rows, ] <- Xsrc[rows, sample(ncol(Xsrc))]   # one column permutation per class block
     }
 
     perm_model <- rbioClass_svm(x = perm_x, y = object$inputY,
                                 center.scale = FALSE, svm.cross.k = object$svm.cross.k, tune.method = object$tune.method,
-                                tune.cross.k = object$tune.cross.k, tune.boot.n = object$tune.boot.n,
+                                tune.cross.k = refit_tune_cross_k, tune.boot.n = object$tune.boot.n,
+                                stratify = refit_stratify, sampleIds = refit_sampleIds,
+                                n_cores = refit_n_cores,
                                 verbose = FALSE)  # permutated data modelling. NOTE: the x data is already scaled and centred
 
     if (object$model.type == "regression"){
