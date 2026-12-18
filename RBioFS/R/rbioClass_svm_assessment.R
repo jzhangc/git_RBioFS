@@ -1758,7 +1758,7 @@ rbioReg_svm_rmse <- function(object, newdata=NULL, newdata.y=NULL){
 #' @param parallelComputing whether to use parallel computing or not. Default is \code{TRUE}.
 #' @param n_cores Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.
 #' @param clusterType Only set when \code{parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.
-#' @param randomState Set seed for kernelshap. Default is \code{NULL}.
+#' @param randomState Seed for kernelshap. Default is \code{NULL} (unseeded). \code{NA} (e.g. from a non-numeric configuration value) is also treated as unseeded; any finite number, including 0, is a valid seed. Non-numeric or non-scalar input is an error.
 #' @param plot If to generate aggregated SHAP plot.
 #' @param plot.filename.prefix Prefix string to add to the output plot file.
 #' @param plot.type The type of the SHAP plot, options are \code{"both", "bee", "bar"}.
@@ -1807,7 +1807,14 @@ rbioClass_svm_shap_aggregated <- function(model, X, bg_X = NULL, bg_n = 200L,
                                           verbose = TRUE) {
   # --- arg check ---
   if (!any(class(model) %in% c("rbiosvm"))) stop("object has to be a \"rbiosvm\" class.\n")
-  if (randomState == 0) randomState <- NULL
+  # randomState: NULL = unseeded; NA (e.g. from as.numeric() of non-numeric config
+  # input) is treated as unseeded; any finite number including 0 is a valid seed
+  # (kernelshap does `if (!is.null(seed)) set.seed(seed)`).
+  if (!is.null(randomState)) {
+    if (length(randomState) != 1L || !(is.numeric(randomState) || identical(randomState, NA)))
+      stop("randomState must be NULL or a single number.")
+    if (!is.numeric(randomState) || is.na(randomState)) randomState <- NULL
+  }
 
   # --- shap calculation ---
   start_time <- Sys.time()
@@ -1915,7 +1922,7 @@ rbioClass_svm_shap_aggregated <- function(model, X, bg_X = NULL, bg_n = 200L,
 #' @param parallelComputing whether to use parallel computing or not. Default is \code{TRUE}.
 #' @param n_cores Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.
 #' @param clusterType Only set when \code{parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.
-#' @param randomState Set seed for kernelshap. Default is \code{NULL}.
+#' @param randomState Seed for kernelshap. Default is \code{NULL} (unseeded). \code{NA} (e.g. from a non-numeric configuration value) is also treated as unseeded; any finite number, including 0, is a valid seed. Non-numeric or non-scalar input is an error.
 #' @param plot If to generate aggregated SHAP plot.
 #' @param plot.filename.prefix Prefix string to add to the output plot file.
 #' @param plot.type The type of the individual SHAP plot, options are \code{"waterfall", "force"}.
@@ -1965,7 +1972,14 @@ rbioClass_svm_shap_individual <- function(model, X, bg_X, bg_n = 200L,
   # --- arg check ---
   if (!any(class(model) %in% c("rbiosvm"))) stop("object has to be a \"rbiosvm\" class.\n")
   plot.type <- match.arg(plot.type)
-  if (randomState == 0) randomState <- NULL
+  # randomState: NULL = unseeded; NA (e.g. from as.numeric() of non-numeric config
+  # input) is treated as unseeded; any finite number including 0 is a valid seed
+  # (kernelshap does `if (!is.null(seed)) set.seed(seed)`).
+  if (!is.null(randomState)) {
+    if (length(randomState) != 1L || !(is.numeric(randomState) || identical(randomState, NA)))
+      stop("randomState must be NULL or a single number.")
+    if (!is.numeric(randomState) || is.na(randomState)) randomState <- NULL
+  }
 
   # --- shap calculation ---
   start_time <- Sys.time()
