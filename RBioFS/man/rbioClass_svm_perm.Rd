@@ -9,6 +9,7 @@ rbioClass_svm_perm(
   perm.method = c("by_y", "by_feature_per_y"),
   nperm = 999,
   perm.plot = TRUE,
+  sampleIds = NULL,
   ...,
   parallelComputing = TRUE,
   n_cores = parallel::detectCores() - 1,
@@ -24,6 +25,8 @@ rbioClass_svm_perm(
 \item{nperm}{Number of permutations to run. Default is \code{999}.}
 
 \item{perm.plot}{whether to produce a plot or not. Default is \code{TRUE}.}
+
+\item{sampleIds}{Optional sample IDs for the model's training rows (grouped/repeated-measures data). Default is \code{NULL}: the IDs stored on the model object (\code{object$sampleIds}, \code{NULL} on legacy objects) are used. Supply an explicit vector to override (e.g. for saved objects whose IDs were never stored); it must match the number of training rows. See details for the group-aware permutation protocol.}
 
 \item{...}{Additional argument for \code{\link{rbioUtil_perm_plot}}.}
 
@@ -76,6 +79,8 @@ For \code{perm.method = "by_y"}, labels (i.e. y) are permutatedted. A non-signif
 For \code{perm.method = "by_feature_per_by"}, X is first subset by label (i.e.y) before permutating data for each feature, i.e. by column. Since the permutation is done for the features WITHIN the group,
 the test actually evaluates if the model will produce significantly different performannce from the permutation models with the original "betweeen-features" relation (if any) disturbed.
 Therefore, A non-significant result (permutation p value > alpha, i.e. 0.05) means either the features are independent, or the model doesn't consider correlation between the features.
+
+Group-aware permutation: when repeated sample IDs exist (the model was fitted with \code{sampleIds}, or an explicit \code{sampleIds} vector is supplied), the permutation null is built group-aware so that it is protocol-matched with the (group-aware) original statistic. For \code{perm.method = "by_y"} on classification data, labels are permuted at the SUBJECT level: the subject-to-label mapping is permuted and all rows of a subject receive one (permuted) label, keeping the refits consistent with the ID/label-contract of \code{\link{rbioClass_svm}}. The IDs, the model's \code{stratify} flag, and \code{n_cores = 2} are forwarded into the refits (e1071mc ignores \code{sampleIds} for the final model's internal CV at \code{n_cores <= 1}, and the internal-CV accuracy IS the permuted statistic). For regression, \code{by_y} keeps row-level label permutation with forwarded IDs (no label-conflict constraint applies). Two caveats emit warnings: \code{tune.method = "boot"} cannot be group-aware (bootstrap tuning folds ignore \code{sampleIds}); and when the number of unique IDs is smaller than \code{svm.cross.k}, the group-aware internal CV is skipped (e1071mc empty-fold defect) and the null stays row-level. When all IDs are unique, the group path is not engaged and behavior is identical to the row-level protocol.
 }
 \examples{
 \dontrun{

@@ -500,3 +500,45 @@ NMT repo after the package reinstall:
    `by_feature_per_y` construction drops a 1-column `sub_dat[, sample(1)]` to
    a vector and then fails in `colnames<-`. The D-P5 order-preserving
    construction (matrix-to-matrix assignment) removes this class of failure.
+5. **Version label `0.8.4-20261218`, not the plan's `0.8.4-20261217`:** the
+   implementation completed on 2026-12-18; the nightly convention is
+   `0.8.4-<YYYYMMDD>` of the build date. The NMT-side version gate
+   (`packageVersion("RBioFS") < "0.8.4.20261217"`) is satisfied either way.
+6. **Test-assertion robustness (found by the full-suite run):** two new-test
+   assertions were attribute-sensitive and made name-agnostic: T2's
+   subject-label multiset comparison (`unname()`: `vapply` names the vector
+   by uid, the reference does not) and T3's per-row column-permutation check
+   (`as.numeric()`: feature names ride along with the permuted values, so
+   sorted value+name vectors differ under any non-identity permutation even
+   when the values are a perfect permutation). The fix semantics were
+   unaffected; the full suite caught what the single-file run masked.
+
+### 11.4 Green verification (post-fix, installed `0.8.4.20261218`)
+
+- `test-rbioClass_svm_perm_sampleids.R`: T1-T8 all green (0 failed / 0 error
+  / 0 warning; 53 expectations). Every red-marked row of §11.2 flipped:
+  T2 subject-level perm + `sampleIds`/`stratify`/`n_cores = 2` forwarding
+  (trace-captured), T3 row-order gate + single-feature `identical()` gate,
+  T6 explicit-arg override + length stop, T7 regression forwarding, T8 boot
+  warning. Parity gates T1/T4/T5 stayed green throughout.
+- `test-rbioClass_svm_shap_seed.R`: S1-S5 all green (13 expectations);
+  S1/S2/S4/S5 reds flipped, S3 parity gate green throughout.
+- Full suite from `RBioFS/tests/` as CWD: **FAIL 0 / WARN 16 / SKIP 0 /
+  PASS 406**. WARN 16 = the pre-existing set (zero new warnings; all new
+  warnings asserted-and-muted inside tests). PASS 406 = 340 (re-measured
+  baseline implied by the pre-existing suite) + 53 + 13 new expectations.
+- `R CMD INSTALL RBioFS/` clean (no sudo); `devtools::document()` regenerated
+  exactly `rbioClass_svm_perm.Rd`, `rbioClass_svm_shap_aggregated.Rd`,
+  `rbioClass_svm_shap_individual.Rd` with no undocumented-argument warnings;
+  `NAMESPACE` unchanged.
+- `packageVersion("RBioFS")` = `0.8.4.20261218`;
+  `"sampleIds" %in% names(formals(rbioClass_svm_perm))` = TRUE.
+
+### 11.5 Commits (nightly, local only, not pushed)
+
+| Step | Commit |
+|---|---|
+| 1 tests + red baselines + plan/addendum | `29c5777` |
+| 2 perm group-awareness + N-PF-1 + N-PF-3 | `710ab5c` |
+| 3 shap seed semantics | `e1c29eb` |
+| 4 release (version, man/, README, assertion robustness, addendum) | see git log |

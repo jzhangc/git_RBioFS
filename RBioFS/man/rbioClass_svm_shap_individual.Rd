@@ -53,7 +53,7 @@ rbioClass_svm_shap_individual(
 
 \item{clusterType}{Only set when \code{parallelComputing = TRUE}, the type for parallel cluster. Options are \code{"PSOCK"} (all operating systems) and \code{"FORK"} (macOS and Unix-like system only). Default is \code{"PSOCK"}.}
 
-\item{randomState}{Set seed for kernelshap. Default is \code{NULL}.}
+\item{randomState}{Seed for kernelshap. Default is \code{NULL} (unseeded). \code{NA} (e.g. from a non-numeric configuration value) is also treated as unseeded; any finite number, including 0, is a valid seed. Non-numeric or non-scalar input is an error.}
 
 \item{plot.filename.prefix}{Prefix string to add to the output plot file.}
 

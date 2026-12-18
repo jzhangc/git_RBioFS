@@ -133,8 +133,9 @@ test_that("T2 by_y with repeated IDs: subject-level perm + ids/n_cores forwarded
       expect_length(labs, 1)
       labs
     }, character(1))
-    # ... and the subject-label multiset is preserved (valid permutation)
-    expect_equal(sort(lab_per_subj), sort(as.character(subj_lab0)))
+    # ... and the subject-label multiset is preserved (valid permutation);
+    # unname(): lab_per_subj carries uid names, the reference does not
+    expect_equal(unname(sort(lab_per_subj)), unname(sort(as.character(subj_lab0))))
   }
 })
 
@@ -155,8 +156,10 @@ test_that("T3 by_feature_per_y keeps source row order (N-PF-1)", {
     expect_equal(dim(px), dim(Xsrc))
     # each refit row must be a column permutation of the SAME source row
     # (pre-fix, foreach %do% rbind reordered rows into class blocks)
+    # as.numeric(): feature names ride along with the permuted values, so
+    # the comparison must be on values only
     row_ok <- vapply(seq_len(nrow(px)), function(i)
-      isTRUE(all.equal(sort(px[i, ]), sort(Xsrc[i, ]))), logical(1))
+      isTRUE(all.equal(sort(as.numeric(px[i, ])), sort(as.numeric(Xsrc[i, ])))), logical(1))
     expect_true(all(row_ok))
     expect_equal(as.character(cap$sampleIds), as.character(fx$ids))
   }
