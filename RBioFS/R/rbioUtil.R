@@ -811,6 +811,46 @@ sv_importance_shapviz <- function(object, kind = c("bar", "beeswarm", "both", "n
 }
 
 
+#' @title .assign_group_segments
+#' @description
+#'    Internal helper: row-index segment list (the validation rows per
+#'    segment) for group-aware pls validation CV. Classification uses
+#'    \code{.assign_group_folds_stratified()} and regression uses
+#'    \code{.assign_group_folds_simple()} with the group-mean y, exactly as
+#'    \code{rbioClass_svm_ncv_fs_v3} assigns its outer folds. The returned
+#'    list is handed to \code{pls::plsr} as \code{segments} (pls:::mvrCv takes
+#'    a list of validation-row index vectors as-is and sets the segment attr
+#'    type to "user supplied").
+#' @param sampleIds Character vector of sample IDs, one per row of the input.
+#' @param y Response vector (factor for classification, numeric for regression).
+#' @param k Number of segments (validation folds).
+#' @param model_type "classification" or "regression".
+.assign_group_segments <- function(sampleIds, y, k, model_type) {
+  groups <- unique(sampleIds)
+  if (model_type == "regression") {
+    # group_mean_y MUST be in `groups` order: .assign_group_folds_simple
+    # pairs groups[j] with group_mean_y[j] positionally, and split() returns
+    # its elements in SORTED level order, which differs from the
+    # first-appearance order of unique() whenever the IDs are not
+    # alphabetically sorted (e.g. "s1","s10",... vs "s1","s2",...). Look up
+    # each group's rows by name instead of relying on element order.
+    rows_by_id <- split(seq_along(sampleIds), sampleIds)
+    fold <- .assign_group_folds_simple(
+      groups = groups,
+      group_mean_y = vapply(groups,
+                            function(g) mean(as.numeric(y[rows_by_id[[g]]])),
+                            numeric(1)),
+      cross.k = k)
+  } else {
+    fold <- .assign_group_folds_stratified(
+      sampleIds = sampleIds, y = factor(y), cross.k = k, class_table = table(y))
+  }
+  seg <- fold[sampleIds]                      # row -> segment
+  names(seg) <- NULL                          # drop group-ID names (which() would propagate them)
+  lapply(seq_len(k), function(s) which(seg == s))
+}
+
+
 #' @title zscore_minmax
 #'
 #' @description A faster, drop-in replacement for \code{\link{center_scale}} that supports

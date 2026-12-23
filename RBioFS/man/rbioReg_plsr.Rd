@@ -16,6 +16,7 @@ rbioReg_plsr(
   segments.type = "random",
   jackknife = TRUE,
   ...,
+  sampleIds = NULL,
   verbose = TRUE
 )
 }
@@ -47,6 +48,15 @@ supplied and differ, a warning is issued and \code{zscore} wins.}
 
 \item{...}{Additional arguments for \code{mvr} function from \code{pls} package.}
 
+\item{sampleIds}{Optional sample IDs for the rows of \code{x} (grouped/repeated-measures
+data; must not contain NA values). Default is \code{NULL} (row-level validation segments). With repeated
+IDs and \code{validation = "CV"}, the validation segments are assigned
+group-aware (all rows of one subject stay in the same segment) via the
+internal \code{.assign_group_segments} helper (greedy mean-balancing
+assignment, \code{.assign_group_folds_simple}) and handed to \code{pls::plsr}
+as a user-supplied segment list. Must be supplied by name (it follows
+\code{...}). \code{validation = "LOO"} with supplied IDs stops (see Details).}
+
 \item{verbose}{Whether to display messages. Default is \code{TRUE}. This will not affect error or warning messages.}
 }
 \value{
@@ -70,6 +80,12 @@ Returns a PLS-DA model object, with classes "mvr" and "rbiomvr".
 
        \code{validation_segments_type}
 
+       \code{sampleIds}: the supplied sample IDs (coerced character
+       vector) or \code{NULL} when none were supplied.
+
+       \code{validation_grouped}: logical; \code{TRUE} when the validation
+       CV used group-aware (user-supplied) segments.
+
        \code{model.type}
 }
 \description{
@@ -88,6 +104,30 @@ The whole-dataset transform (z-score and/or min-max) is handled by the
          min-max validation CV is unsupported; use \code{validation = "none"}
          (all rows are the model's own training data, so a whole-dataset
          fit is leak-free by construction).
+
+         Group-aware validation CV (\code{sampleIds}): when repeated sample
+         IDs are supplied with \code{validation = "CV"}, the segments are
+         assigned at the subject level (all rows of one subject stay in the
+         same validation segment; greedy group-mean-balancing assignment,
+         the same protocol as \code{rbioClass_svm_ncv_fs_v3}) and passed to
+         \code{pls::plsr} as a user-supplied segment list. The per-segment
+         leak-free center + z-score protocol is unchanged (same
+         \code{pls:::mvrCv} code path). Three notes: (i) large subjects
+         enlarge the largest validation segment, which can trigger pls's
+         existing "\code{ncomp} reduced" warning
+         (\code{mvrCv} reduces \code{ncomp} to \code{nobj - max(segment
+         lengths) - 1}); the warning passes through untouched; (ii) when
+         the number of unique IDs is smaller than \code{segments}, a
+         warning fires and some validation segments are empty; the single
+         response column tolerates empty segments (they contribute zero
+         PRESS), unlike the multi-column dummy Y of
+         \code{rbioClass_plsda}; (iii) the group assignment is greedy and
+         deterministic up to tie order. \code{validation = "LOO"} with
+         supplied IDs stops: \code{pls::mvr} hardcodes row-level jackknife
+         segments for LOO (no user-segment injection point); use
+         \code{validation = "CV"} for group-aware validation. When all
+         supplied IDs are unique, the group path is not engaged and the
+         behavior is identical to the row-level path.
 
 The data is always centered prior to modelling, i.e. \code{x - col.mean}. Thus no "center = TRUE/FALSE" option is provided.
 

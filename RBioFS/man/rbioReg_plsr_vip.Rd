@@ -69,6 +69,14 @@ VIP, or variable importance in projection, calculation and plotting for PLSR mod
 Only works when the plsda model is fitted with the orthorgonal score algorithm, or NIPALS. Such model can be built using \code{\link{rbioClass_plsda}} with \code{method = "oscorespls"}.
 
 The \code{vip.alpha} of 1 is the most commonly accepted value. However it is also acceptable to set according to the data and objectives of the study.
+
+Limitation: the bootstrap refits (\code{bootstrap = TRUE}) resample ROWS
+and refit \code{\link{rbioReg_plsr}} with row-level validation segments;
+\code{sampleIds} are not forwarded. For grouped/repeated-measures data a
+cluster bootstrap (resampling subjects, not rows) would be needed; that
+is not implemented (ICEBOX candidate). Only \code{scores} and
+\code{loading.weights} are consumed from the bootstrap refits, so the
+bootstrap CV block is not a reported number.
 }
 \examples{
 \dontrun{

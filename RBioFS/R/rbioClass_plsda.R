@@ -18,6 +18,13 @@
 #' @param segments.type Method to set up the segments. Options are \code{"random", "consecutive", "interleaved"}. Default is \code{"random"}.
 #' @param jackknife If to use jack-knife procedure. Default is \code{TRUE}.
 #' @param ... Additional arguments for \code{mvr} function from \code{pls} package.
+#' @param sampleIds Optional sample IDs for the rows of \code{x} (grouped/repeated-measures
+#'               data; must not contain NA values). Default is \code{NULL} (row-level validation segments). With repeated
+#'               IDs and \code{validation = "CV"}, the validation segments are assigned
+#'               group-aware (all rows of one subject stay in the same segment) via the
+#'               internal \code{.assign_group_segments} helper and handed to \code{pls::plsr}
+#'               as a user-supplied segment list. Must be supplied by name (it follows
+#'               \code{...}). \code{validation = "LOO"} with supplied IDs stops (see Details).
 #' @param verbose whether to display messages. Default is \code{TRUE}. This will not affect error or warning messages.
 #' @details The whole-dataset transform (z-score and/or min-max) is handled by the
 #'          \code{\link{zscore_minmax}} function. The full model is fit on the
@@ -31,6 +38,36 @@
 #'          min-max validation CV is unsupported; use \code{validation = "none"}
 #'          (all rows are the model's own training data, so a whole-dataset
 #'          fit is leak-free by construction).
+#'
+#'          Group-aware validation CV (\code{sampleIds}): when repeated sample
+#'          IDs are supplied with \code{validation = "CV"}, the segments are
+#'          assigned at the subject level (all rows of one subject stay in the
+#'          same validation segment; per-class group stratification, the same
+#'          protocol as \code{rbioClass_svm_ncv_fs_v3}) and passed to
+#'          \code{pls::plsr} as a user-supplied segment list. The per-segment
+#'          leak-free center + z-score protocol is unchanged (same
+#'          \code{pls:::mvrCv} code path). Three notes: (i) large subjects
+#'          enlarge the largest validation segment, which can trigger pls's
+#'          existing "\code{ncomp} reduced" warning
+#'          (\code{mvrCv} reduces \code{ncomp} to \code{nobj - max(segment
+#'          lengths) - 1}); the warning passes through untouched; (ii) when
+#'          the number of unique IDs is smaller than \code{segments}, a
+#'          warning fires and some validation segments are empty:
+#'          \code{pls:::mvrCv} cannot fit empty segments for classification
+#'          (it builds the segment's training set as \code{X[-seg, ]}, which
+#'          is zero rows for an empty \code{seg}, and the degenerate fit
+#'          errors), so the run errors inside \code{pls} after the warning;
+#'          regression (single response column) tolerates empty segments.
+#'          Supply at least as many unique IDs as \code{segments}.
+#'          (iii) the group assignment consumes RNG (\code{sample()} inside the
+#'          classification helper), so set \code{set.seed()} for
+#'          reproducibility (the row-level path also consumes RNG through
+#'          \code{pls} segment cutting). \code{validation = "LOO"} with
+#'          supplied IDs stops: \code{pls::mvr} hardcodes row-level jackknife
+#'          segments for LOO (no user-segment injection point); use
+#'          \code{validation = "CV"} for group-aware validation. When all
+#'          supplied IDs are unique, the group path is not engaged and the
+#'          behavior is identical to the row-level path.
 #'
 #' @return Returns a PLS-DA model object, with classes "mvr" and "rbiomvr".
 #'
@@ -51,6 +88,12 @@
 #'        \code{validation_method}
 #'
 #'        \code{validation_segments_type}
+#'
+#'        \code{sampleIds}: the supplied sample IDs (coerced character
+#'        vector) or \code{NULL} when none were supplied.
+#'
+#'        \code{validation_grouped}: logical; \code{TRUE} when the validation
+#'        CV used group-aware (user-supplied) segments.
 #'
 #'        \code{model.type}
 #'
@@ -74,6 +117,7 @@ rbioClass_plsda <- function(x, y, ncomp = length(unique(y)) - 1, method = "simpl
                             validation = c("none", "CV", "LOO"),
                             segments = 10, segments.type = "random",
                             jackknife = TRUE, ...,
+                            sampleIds = NULL,
                             verbose = TRUE){
   ## check arguments
   if (!any(class(x) %in% c("data.frame", "matrix")) & !is.null(dim(x))) stop("x needs to be a matrix, data.frame or vector.")
@@ -105,6 +149,62 @@ rbioClass_plsda <- function(x, y, ncomp = length(unique(y)) - 1, method = "simpl
          "unsupported. Use validation = \"none\" (the whole dataset is the model's ",
          "own training data, so a whole-dataset min-max fit is leak-free by ",
          "construction).")
+
+  ## Validate sampleIds (group-aware validation CV; guard block mirrors the
+  ## rbioClass_svm_ncv_fs_v3 validation block). The row-level (NULL) path is
+  ## untouched: every group field below stays at its default.
+  has_group_ids <- !is.null(sampleIds)
+  validation_grouped <- FALSE
+  group_segments <- NULL
+  if (has_group_ids) {
+    if (length(sampleIds) != nrow(x)) {
+      stop("sampleIds must have the same length as the number of rows in x.")
+    }
+    if (!is.character(sampleIds) && !is.factor(sampleIds) && !is.numeric(sampleIds)) {
+      stop("sampleIds must be a character, factor, or numeric vector.")
+    }
+    sampleIds <- as.character(sampleIds)
+    # NA IDs cannot be assigned to a segment: fold[sampleIds] would yield NA
+    # for those rows, which() would silently drop them from EVERY validation
+    # segment (a leak-protocol deviation in a leakage-control feature), and
+    # the regression path would fail with a cryptic subscript error. Fail fast.
+    if (anyNA(sampleIds))
+      stop("sampleIds must not contain NA values.")
+    n_unique_ids <- length(unique(sampleIds))
+
+    # D-loo: pls::mvr hardcodes row-level jackknife segments for LOO (no
+    # user-segment injection point); group-aware LOO would require a manual
+    # replica of the jackknife PRESS/adj machinery. Stop and point to CV.
+    if (validation == "LOO") {
+      stop("sampleIds is not supported with validation = \"LOO\": pls::mvr ",
+           "hardcodes row-level jackknife segments for LOO (no user-segment ",
+           "injection point). Use validation = \"CV\" for group-aware validation ",
+           "segments.")
+    }
+
+    # same-ID-different-label check (classification contract; v3 wording)
+    labels_by_group <- tapply(y, sampleIds, function(labs) unique(as.character(labs)))
+    conflicting <- names(labels_by_group)[sapply(labels_by_group, length) > 1]
+    if (length(conflicting) > 0) {
+      conflicting_details <- paste(conflicting, collapse = ", ")
+      stop(paste0("Samples with the same sample ID have different class labels (IDs: ",
+                  conflicting_details, "). ",
+                  "Samples sharing the same sample ID must have the same class label for proper cross-validation."))
+    }
+
+    if (validation == "CV" && n_unique_ids < nrow(x)) {
+      if (n_unique_ids < segments) {
+        warning(paste0("Number of unique sample IDs (", n_unique_ids,
+                       ") is less than segments (", segments,
+                       "). Some validation segments will be empty."))
+      }
+      if (verbose) cat(paste0("Group-aware fold assignment: ON (", nrow(x),
+                              " samples, ", n_unique_ids, " unique IDs)\n"))
+      validation_grouped <- TRUE
+      group_segments <- .assign_group_segments(sampleIds, y, k = segments,
+                                               model_type = "classification")
+    }
+  }
 
   ## data processing
   # X: center ONLY for the z-score/center-only paths. Do not bake
@@ -141,6 +241,14 @@ rbioClass_plsda <- function(x, y, ncomp = length(unique(y)) - 1, method = "simpl
     out_model <- plsr(Y ~ X, data = model_dfm, ncomp = ncomp,
                       method = method, scale = plsr_scale, center = plsr_center,
                       validation = validation, jackknife = TRUE, ...)
+  } else if (validation_grouped) {
+    # group-aware path: user-supplied validation-row index list. pls:::mvrCv
+    # takes list segments as-is (attr type = "user supplied") and ignores
+    # segment.type on this branch, so it is not passed.
+    out_model <- plsr(Y ~ X, data = model_dfm, ncomp = ncomp,
+                      method = method, scale = plsr_scale, center = plsr_center,
+                      validation = validation, segments = group_segments,
+                      jackknife = TRUE, ...)
   } else {
     out_model <- plsr(Y ~ X, data = model_dfm, ncomp = ncomp,
                       method = method, scale = plsr_scale, center = plsr_center,
@@ -167,6 +275,8 @@ rbioClass_plsda <- function(x, y, ncomp = length(unique(y)) - 1, method = "simpl
   out_model$inputY <- y
   out_model$validation_method <- validation
   out_model$validation_segments_type <- segments.type
+  out_model$sampleIds <- if (has_group_ids) sampleIds else NULL
+  out_model$validation_grouped <- validation_grouped
   out_model$model.type <- "classification"
 
   class(out_model) <- c("rbiomvr", "mvr")
@@ -713,6 +823,7 @@ print.rbiomvr_ncomp_select <- function(x, ...){
 #' @param perm.method Permutation method. Options are \code{"by_y"} and \code{"by_feature_per_y"}. Default is \code{"by_y"}. See details below.
 #' @param nperm Number of permutations to run. Default is \code{999}.
 #' @param perm.plot whether to produce a plot or not. Default is \code{TRUE}.
+#' @param sampleIds Optional sample IDs for the model's training rows (grouped/repeated-measures data). Default is \code{NULL}: the IDs stored on the model object (\code{object$sampleIds}, \code{NULL} on legacy objects) are used. Supply an explicit vector to override (e.g. for saved objects whose IDs were never stored); it must match the number of training rows. See details for the group-aware permutation protocol.
 #' @param ... Additional argument for \code{\link{rbioUtil_perm_plot}}.
 #' @param parallelComputing whether to use parallel computing or not. Default is \code{TRUE}.
 #' @param n_cores Only set when \code{parallelComputing = TRUE}, the number of CPU cores to use. Default is \code{detectCores() - 1}, or the total number cores minus one.
@@ -744,6 +855,8 @@ print.rbiomvr_ncomp_select <- function(x, ...){
 #'
 #'          Objects saved by pre-fix RBioFS builds (before 20261209) have a validation CV that used a whole-dataset z-score (leaky). For such objects (detected via a missing \code{object$centerX$zscore} field), the permutation test compares the original RMSEP from the leaky protocol against a null generated with the current per-segment protocol, so the p-value is not interpretable; a warning is issued and the model should be retrained with the current package.
 #'
+#'          Group-aware permutation: when repeated sample IDs exist (the model was fitted with \code{sampleIds}, or an explicit \code{sampleIds} vector is supplied), the permutation null is built group-aware so that it is protocol-matched with the (group-aware) original statistic. For \code{perm.method = "by_y"}, labels are permuted at the SUBJECT level: the subject-to-label mapping is permuted and all rows of a subject receive one (permuted) label, keeping the refits consistent with the ID/label contract of \code{\link{rbioClass_plsda}}. The IDs are forwarded into the refits (strict no-op gating: when all IDs are unique, \code{NULL} is forwarded and the refits are identical to the row-level protocol). For \code{perm.method = "by_feature_per_y"}, X is permuted within each class block while preserving the source row order, so the permuted rows stay paired with the labels and IDs. Objects saved before the group-aware validation CV feature (no \code{validation_grouped} field) with no resolvable IDs trigger a warning that their stored validation CV was row-level (the p-value is optimistic if the data contains repeated subjects); \code{sampleIds} can be supplied explicitly to regenerate a group-aware null.
+#'
 #'          Permutation methods are according to:
 #'
 #'             Ojala M, Garriga GC. 2010. Permutation test for studying classifier performance.
@@ -767,7 +880,7 @@ print.rbiomvr_ncomp_select <- function(x, ...){
 #' }
 #' @export
 rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
-                                 perm.plot = TRUE, ...,
+                                 perm.plot = TRUE, sampleIds = NULL, ...,
                                  perm.method = c("by_y", "by_feature_per_y"), nperm = 999,
                                  parallelComputing = TRUE, n_cores = parallel::detectCores() - 1, clusterType = c("PSOCK", "FORK"),
                                  verbose = TRUE){
@@ -791,6 +904,29 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
   if (is.null(object$centerX$zscore))
     warning("object was created by a pre-fix RBioFS build (< 20261209) whose validation CV used a whole-dataset z-score (leaky). The permutation refits here use the current per-segment protocol, so the original-vs-null comparison mixes protocols and the p-value is not interpretable. Please retrain the model with the current package.")
 
+  ## group-aware perm resolution (mirrors rbioClass_svm_perm): explicit
+  ## sampleIds override, else the IDs stored on the model object (NULL on
+  ## legacy objects)
+  grp_ids <- if (!is.null(sampleIds)) {
+    if (length(sampleIds) != nrow(object$inputX))
+      stop("sampleIds must have the same length as the number of rows in the model's training data (", nrow(object$inputX), ").")
+    sampleIds
+  } else object$sampleIds          # NULL on legacy objects; no guard needed
+  grp_repeated <- !is.null(grp_ids) && length(unique(grp_ids)) < length(grp_ids)
+
+  ## legacy-object guard (D-legacy): objects saved before the group-aware
+  ## validation CV feature carry no validation_grouped field (the post-fix
+  ## marker; sampleIds itself cannot mark the generation because a NULL
+  ## field is absent from R lists). Their stored validation CV was
+  ## row-level. Warn once per call; do not stop.
+  if (is.null(grp_ids) && is.null(object$validation_grouped))
+    warning("object predates the group-aware validation CV feature (no stored sample IDs): its validation CV was row-level. If the training data contains repeated subjects, the permutation p-value is optimistic. Supply sampleIds explicitly to regenerate a group-aware null, or retrain the model with sampleIds.")
+
+  # D-P3: the group path is only engaged when repeated IDs exist; on the
+  # all-unique-IDs path every forwarded value stays NULL (rbioClass_plsda
+  # default), keeping behavior byte-identical to the pre-change refits.
+  refit_sampleIds <- if (grp_repeated) grp_ids else NULL
+
   ## calcuate RMSEP and construct original RMSEP data frame
   rmsep <- pls::RMSEP(object)
   rmsep_dfm <- foreach(i = 1:dim(rmsep$val)[2], .combine = "rbind") %do% {
@@ -808,7 +944,18 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
   # permutation test functions
   by_y_func <- function(i){
     set.seed(i)
-    perm_y <- object$inputY[sample(1:length(object$inputY))]  # sample label permutation
+    if (grp_repeated) {
+      # subject-level label permutation (mirrors rbioClass_svm_perm): the
+      # subject->label mapping is permuted; all rows of a subject keep one
+      # (permuted) label, so the refit satisfies the same-ID-same-label
+      # contract of rbioClass_plsda.
+      uid <- unique(grp_ids)
+      lab_of_subject <- object$inputY[vapply(uid, function(id) which(grp_ids == id)[1], integer(1))]
+      perm_y <- object$inputY
+      perm_y[] <- lab_of_subject[match(grp_ids, uid[sample(length(uid))])]
+    } else {
+      perm_y <- object$inputY[sample(1:length(object$inputY))]  # sample label permutation
+    }
     perm_model <- rbioClass_plsda(x = object$inputX, y = factor(perm_y, levels = unique(perm_y)),
                                   ncomp = ncomp, method = object$method,
                                   zscore = if (is.null(object$centerX$zscore)) object$centerX$scale else object$centerX$zscore,
@@ -816,6 +963,7 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
                                   validation = object$validation_method,
                                   segments = length(object$validation$segments),
                                   segments.type = object$validation_segments_type,
+                                  sampleIds = refit_sampleIds,
                                   verbose = FALSE)  # permutated data modelling; the package applies the same whole-dataset transform and the same PLS method as the original full fit
     perm_rmsep <- pls::RMSEP(perm_model)  # permutation model RMSEP
 
@@ -833,16 +981,15 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
   }
   by_feature_per_y_func <- function(i){
     set.seed(i)
-    perm_x <- foreach(m = dimnames(rmsep$val)[[2]], .combine = "rbind") %do% {
-      sub_dat <- object$inputX[which(object$inputY == m), ]  # subsetting the raw X by label (Y)
-      sub_dat_colnames <- colnames(sub_dat)
-      perm_dat <- sub_dat[, sample(1:ncol(sub_dat))]
-      # perm_dat <- foreach(n = 1:ncol(sub_dat), .combine = "cbind") %do% {
-      #   col <- sub_dat[sample(1:nrow(sub_dat)), n, drop = FALSE]  # permutation for each feature
-      #   col
-      # }
-      colnames(perm_dat) <- sub_dat_colnames
-      perm_dat
+    # order-preserving construction (mirrors the 2026-12-18 rbioClass_svm_perm
+    # fix): permute columns WITHIN each class block but keep the source row
+    # order, so perm_x stays paired with object$inputY (and any forwarded
+    # sampleIds) row-by-row. The old foreach %do% rbind version returned
+    # class-block-reordered rows.
+    perm_x <- object$inputX
+    for (m in unique(levels(object$inputY))) {
+      rows <- which(object$inputY == m)
+      perm_x[rows, ] <- object$inputX[rows, sample(ncol(object$inputX))]   # one column permutation per class block
     }
 
     perm_model <- rbioClass_plsda(x = perm_x, y = object$inputY,
@@ -852,6 +999,7 @@ rbioClass_plsda_perm <- function(object, ncomp = object$ncomp, adjCV = FALSE,
                                   validation = object$validation_method,
                                   segments = length(object$validation$segments),
                                   segments.type = object$validation_segments_type,
+                                  sampleIds = refit_sampleIds,
                                   verbose = FALSE)  # permutated data modelling; the package applies the same whole-dataset transform and the same PLS method as the original full fit
     perm_rmsep <- pls::RMSEP(perm_model)  # permutation model RMSEP
 

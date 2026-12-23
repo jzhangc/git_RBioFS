@@ -9,6 +9,7 @@ rbioReg_plsr_perm(
   ncomp = object$ncomp,
   adjCV = FALSE,
   perm.plot = TRUE,
+  sampleIds = NULL,
   ...,
   nperm = 999,
   parallelComputing = TRUE,
@@ -25,6 +26,8 @@ rbioReg_plsr_perm(
 \item{adjCV}{If to use adjusted CV, i.e. CV adjusted for unbalanced data. Default is \code{FALSE}.}
 
 \item{perm.plot}{Whether to produce a plot or not. Default is \code{TRUE}.}
+
+\item{sampleIds}{Optional sample IDs for the model's training rows (grouped/repeated-measures data). Default is \code{NULL}: the IDs stored on the model object (\code{object$sampleIds}, \code{NULL} on legacy objects) are used. Supply an explicit vector to override (e.g. for saved objects whose IDs were never stored); it must match the number of training rows. See details for the group-aware permutation protocol.}
 
 \item{...}{Additional argument for \code{\link{rbioUtil_perm_plot}}.}
 
@@ -66,6 +69,8 @@ The function uses RMSEP as the stats for comparing original model with permutati
          Data for permutation are object$inputX (raw X); each refit applies the same whole-dataset transform and the same PLS \code{method} as the original full model.
 
          Objects saved by pre-fix RBioFS builds (before 20261209) have a validation CV that used a whole-dataset z-score (leaky). For such objects (detected via a missing \code{object$centerX$zscore} field), the permutation test compares the original RMSEP from the leaky protocol against a null generated with the current per-segment protocol, so the p-value is not interpretable; a warning is issued and the model should be retrained with the current package.
+
+         Group-aware permutation: when repeated sample IDs exist (the model was fitted with \code{sampleIds}, or an explicit \code{sampleIds} vector is supplied), the permutation null is built group-aware so that it is protocol-matched with the (group-aware) original statistic. \code{by_y} keeps row-level label permutation (no label-conflict constraint applies for a continuous response) with the IDs forwarded into the refits (strict no-op gating: when all IDs are unique, \code{NULL} is forwarded and the refits are identical to the row-level protocol). Objects saved before the group-aware validation CV feature (no \code{validation_grouped} field) with no resolvable IDs trigger a warning that their stored validation CV was row-level (the p-value is optimistic if the data contains repeated subjects); \code{sampleIds} can be supplied explicitly to regenerate a group-aware null.
 
          Permutation methods are according to:
 
